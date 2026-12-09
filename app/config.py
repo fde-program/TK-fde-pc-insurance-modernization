@@ -15,6 +15,9 @@ class Settings:
     seed_on_start: bool = True
     bridge_key: str = "local-dev-bridge-key"
     outbox_ledger_path: Path = PROJECT_ROOT / ".local" / "outbox-dispatch.log"
+    # Claim assistant: "auto" (Claude when credentials exist, else local rules), "claude",
+    # "local" (no network) or "off". The dataclass default stays offline for tests.
+    assistant_mode: str = "local"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -33,6 +36,7 @@ class Settings:
                     str(PROJECT_ROOT / ".local" / "outbox-dispatch.log"),
                 )
             ),
+            assistant_mode=os.getenv("LOSS_DESK_ASSISTANT", "auto"),
         )
 
 
