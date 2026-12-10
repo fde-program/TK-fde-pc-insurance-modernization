@@ -18,6 +18,10 @@ class Settings:
     # Claim assistant: "auto" (Claude when credentials exist, else local rules), "claude",
     # "local" (no network) or "off". The dataclass default stays offline for tests.
     assistant_mode: str = "local"
+    # Model provider: "bedrock" (Amazon Bedrock Converse API, default model Amazon Nova Lite) or
+    # "anthropic" (Claude API). An empty model means the provider's default model.
+    assistant_provider: str = "bedrock"
+    assistant_model: str = ""
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -37,6 +41,8 @@ class Settings:
                 )
             ),
             assistant_mode=os.getenv("LOSS_DESK_ASSISTANT", "auto"),
+            assistant_provider=os.getenv("LOSS_DESK_MODEL_PROVIDER", "bedrock"),
+            assistant_model=os.getenv("LOSS_DESK_MODEL", ""),
         )
 
 

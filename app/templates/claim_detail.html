@@ -47,6 +47,7 @@
   {% if assistant_error %}<p class="constraint-note constraint-note--warning">{{ assistant_error }}</p>{% endif %}
   {% if assistant_answer %}
   <article class="assistant-answer" aria-live="polite">
+    {% if assistant_answer.question_redacted %}<p class="constraint-note" data-question-redacted>Personal details removed from your question: a policyholder name, property address or legacy case reference was replaced with a placeholder before the question was used. It was not sent to the AI model.</p>{% endif %}
     <p class="assistant-answer__text">{{ assistant_answer.answer }}</p>
     {% if not assistant_answer.grounded %}<p class="constraint-note constraint-note--warning">No source in this claim's record supports this answer. Treat it as unverified.</p>{% endif %}
     {% if assistant_answer.citations %}

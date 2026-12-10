@@ -7,6 +7,7 @@ Dana's ask: *"Give it a claim and its policy, ask it a few questions, and let me
 | Claim Q&A demo, in the app | **Ask about this claim** panel on every claim page (`/claims/<number>`) |
 | Claim Q&A demo, transcript on five seeded claims | [demo-transcript.md](demo-transcript.md) |
 | Honest read of the inherited system | [assessment.md](assessment.md) |
+| Week 1 tickets, one file each (W1-01 to W1-07) | [docs/tickets/](../tickets/README.md) |
 | Spec, user stories and tickets for what comes next | [spec.md](spec.md) |
 | Supervisor screen, first sketch | Design canvas *Supervisor Triage Sketch* on claude.ai (private to the author until shared); described below |
 | Decision record | [ADR 0006: read-only claim assistant](../adr/0006-read-only-claim-assistant.md) |
@@ -20,16 +21,32 @@ uv run python run.py                               # open a claim, use "Ask abou
 uv run python -m scripts.ask_claims --mode local   # regenerate the transcript with no network
 ```
 
-The demo calls Claude (`claude-opus-5-5`) when Anthropic credentials are available, and answers from local rules otherwise. To run it live:
+The demo runs on **Amazon Bedrock with Amazon Nova Lite** (`us.amazon.nova-lite-v1:0`) when AWS credentials are available, and answers from local rules otherwise.
 
-```bash
-ant auth login        # or set ANTHROPIC_API_KEY
-uv run python -m scripts.ask_claims --mode claude --out docs/week-1/demo-transcript-claude.md
+### Where to put the Bedrock key
+
+Set these as environment variables in the PowerShell window that starts the app or the CLI. They are read from the environment only: never put the key in a file in this repository.
+
+| Variable | Value | Required |
+| --- | --- | --- |
+| `AWS_BEARER_TOKEN_BEDROCK` | Your Bedrock API key. `AWS_PROFILE` or access keys also work | Yes |
+| `AWS_REGION` | The region the key and model access are in, for example `us-east-1` | Yes |
+| `LOSS_DESK_MODEL` | Another Bedrock model or inference-profile id | No, default `us.amazon.nova-lite-v1:0` |
+| `LOSS_DESK_MODEL_PROVIDER` | `bedrock` (default) or `anthropic` for the Claude API | No |
+| `LOSS_DESK_ASSISTANT` | `auto` (default), `claude` (always call the model), `local` or `off` | No |
+
+```powershell
+$env:AWS_BEARER_TOKEN_BEDROCK = "<your Bedrock API key>"
+$env:AWS_REGION = "us-east-1"
+uv run python run.py
+uv run python -m scripts.ask_claims --mode claude --out docs/week-1/demo-transcript-nova.md
 ```
 
-`LOSS_DESK_ASSISTANT` sets the app's mode: `auto` (default), `claude`, `local` or `off`. `off` removes the panel completely.
+The answer footer shows `bedrock / us.amazon.nova-lite-v1:0` when Nova answered. If it shows `local-rules`, the reason is printed beside it (no credentials, an AWS error code, a missing region).
 
-The committed transcript was generated in `local` mode because no credentials were available on the build machine. The local mode quotes matching record text and can't reason, so the Claude run is the one to show Dana. Run it before the demo and read it through first.
+How the Bedrock call works: the Converse API, temperature 0, and one forced `record_answer` tool whose input schema is `answer`, `citations` and `uncertainty`. The same allowlisted packet, decision guard and citation check apply as for any model. Only the AWS error code is shown on failure, never the AWS message.
+
+The committed transcript was generated in `local` mode because no credentials were available on the build machine. Local mode quotes matching record text and can't reason, so run the Nova transcript before the demo and read it through first.
 
 ## How it stays out of the desk's way
 

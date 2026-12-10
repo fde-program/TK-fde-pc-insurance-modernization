@@ -124,7 +124,13 @@ def main() -> None:
             database_path = Path(temp_dir) / "demo.db"
             seed_database(database_path)
         repositories = Repositories(database_path)
-        assistant = ClaimAssistant(repositories, mode=args.mode)
+        env_settings = Settings.from_env()
+        assistant = ClaimAssistant(
+            repositories,
+            mode=args.mode,
+            provider=env_settings.assistant_provider,
+            model=env_settings.assistant_model,
+        )
         transcript = build_transcript(repositories, assistant)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(transcript, encoding="utf-8", newline="\n")

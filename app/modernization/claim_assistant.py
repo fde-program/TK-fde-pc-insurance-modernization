@@ -6,7 +6,9 @@ and never recommends an approval or denial; those stay with the adjuster.
 
 Two answerers share one contract:
 
-- ``ClaudeAnswerer`` calls Claude through the Anthropic SDK with structured JSON output.
+- ``BedrockAnswerer`` calls a model on Amazon Bedrock through the Converse API (default
+  Amazon Nova Lite), forcing a structured answer through a single tool.
+- ``ClaudeAnswerer`` calls Claude through the Claude API with structured JSON output.
 - ``LocalAnswerer`` is a deterministic, rule-based fallback that needs no network or key.
 
 Every answer carries the source ids it relies on. Citations are checked against the packet and
@@ -27,8 +29,11 @@ from app.modernization.claim_context import ClaimPacket, Source, build_claim_pac
 from app.repositories import Repositories
 
 CLAUDE_MODEL = "claude-opus-5-5"
+NOVA_LITE_MODEL = "us.amazon.nova-lite-v1:0"
 MAX_QUESTION_LENGTH = 500
 MODES = ("auto", "claude", "local", "off")
+PROVIDERS = ("bedrock", "anthropic")
+DEFAULT_MODELS = {"bedrock": NOVA_LITE_MODEL, "anthropic": CLAUDE_MODEL}
 
 DECISION_REQUEST_RE = re.compile(
     r"\b(should|recommend\w*|advise|ought|would you|can we|do we|is it ok to)\b.{0,60}"
@@ -102,6 +107,7 @@ class ClaimAnswer:
     fallback_reason: str | None = None
     declined_decision: bool = False
     dropped_citations: tuple[str, ...] = field(default_factory=tuple)
+    question_redacted: bool = False
 
     @property
     def grounded(self) -> bool:
@@ -116,8 +122,120 @@ class AnswererUnavailable(RuntimeError):
     """The answerer could not produce an answer; the caller falls back."""
 
 
+def _user_content(packet: ClaimPacket, question: str) -> str:
+    return (
+        f"<claim_packet>\n{packet.to_model_input()}\n</claim_packet>\n\n"
+        f"<question>{question}</question>"
+    )
+
+
+def _raw_from_payload(data: object, provider: str, model: str) -> RawAnswer:
+    if not isinstance(data, dict):
+        raise AnswererUnavailable("The model answer was not in the expected format.")
+    citations = data.get("citations", [])
+    if not isinstance(citations, list):
+        citations = []
+    return RawAnswer(
+        answer=str(data.get("answer", "")).strip(),
+        citations=tuple(str(item) for item in citations),
+        uncertainty=str(data.get("uncertainty", "")).strip(),
+        provider=provider,
+        model=model,
+    )
+
+
+ANSWER_TOOL_NAME = "record_answer"
+ANSWER_TOOL = {
+    "toolSpec": {
+        "name": ANSWER_TOOL_NAME,
+        "description": "Record the answer to the supervisor's question, with the source ids cited.",
+        "inputSchema": {"json": ANSWER_SCHEMA},
+    }
+}
+
+
+class BedrockAnswerer:
+    """Calls a Bedrock model through the Converse API. Raises ``AnswererUnavailable`` on failure.
+
+    Credentials and region come from the environment, never from code or files in the repo:
+    ``AWS_BEARER_TOKEN_BEDROCK`` (a Bedrock API key) or standard AWS credentials, and
+    ``AWS_REGION``.
+    """
+
+    def __init__(self, *, model: str = NOVA_LITE_MODEL, timeout_seconds: float = 45.0) -> None:
+        self.model = model
+        self.timeout_seconds = timeout_seconds
+        self._client = None
+
+    def _get_client(self):
+        if self._client is None:
+            try:
+                import boto3
+                from botocore.config import Config
+            except ImportError as exc:  # pragma: no cover - dependency is declared
+                raise AnswererUnavailable("boto3 is not installed.") from exc
+            # botocore only reads AWS_DEFAULT_REGION (or a profile), so pass AWS_REGION through.
+            region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or None
+            try:
+                self._client = boto3.client(
+                    "bedrock-runtime",
+                    region_name=region,
+                    config=Config(
+                        connect_timeout=10,
+                        read_timeout=self.timeout_seconds,
+                        retries={"max_attempts": 2, "mode": "standard"},
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001 - botocore raises on a missing region
+                raise AnswererUnavailable(
+                    "The Bedrock client could not be configured "
+                    f"({type(exc).__name__}); set AWS_REGION."
+                ) from exc
+        return self._client
+
+    def answer(self, packet: ClaimPacket, question: str) -> RawAnswer:
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        client = self._get_client()
+        try:
+            response = client.converse(
+                modelId=self.model,
+                system=[{"text": SYSTEM_PROMPT}],
+                messages=[{"role": "user", "content": [{"text": _user_content(packet, question)}]}],
+                inferenceConfig={"maxTokens": 1000, "temperature": 0},
+                toolConfig={"tools": [ANSWER_TOOL], "toolChoice": {"any": {}}},
+            )
+        except ClientError as exc:
+            # Only the error code is surfaced: AWS messages can echo request details.
+            code = exc.response.get("Error", {}).get("Code", "an error")
+            raise AnswererUnavailable(f"Bedrock returned {code}.") from exc
+        except BotoCoreError as exc:
+            raise AnswererUnavailable(
+                f"Bedrock could not be reached ({type(exc).__name__})."
+            ) from exc
+        stop_reason = response.get("stopReason")
+        if stop_reason in ("guardrail_intervened", "content_filtered"):
+            raise AnswererUnavailable("The model declined to answer.")
+        if stop_reason == "max_tokens":
+            raise AnswererUnavailable("The model answer was cut off.")
+        blocks = response.get("output", {}).get("message", {}).get("content", [])
+        for block in blocks:
+            tool_use = block.get("toolUse")
+            if tool_use and tool_use.get("name") == ANSWER_TOOL_NAME:
+                return _raw_from_payload(tool_use.get("input"), "bedrock", self.model)
+        text = "".join(block.get("text", "") for block in blocks)
+        match = re.search(r"\{.*\}", text, re.DOTALL)
+        if not match:
+            raise AnswererUnavailable("The model answer was not valid JSON.")
+        try:
+            data = json.loads(match.group(0))
+        except json.JSONDecodeError as exc:
+            raise AnswererUnavailable("The model answer was not valid JSON.") from exc
+        return _raw_from_payload(data, "bedrock", self.model)
+
+
 class ClaudeAnswerer:
-    """Calls Claude with the redacted packet. Raises ``AnswererUnavailable`` on any failure."""
+    """Calls Claude through the Claude API. Raises ``AnswererUnavailable`` on any failure."""
 
     def __init__(self, *, model: str = CLAUDE_MODEL, timeout_seconds: float = 45.0) -> None:
         self.model = model
@@ -140,16 +258,12 @@ class ClaudeAnswerer:
         import anthropic
 
         client = self._get_client()
-        user_content = (
-            f"<claim_packet>\n{packet.to_model_input()}\n</claim_packet>\n\n"
-            f"<question>{question}</question>"
-        )
         try:
             response = client.beta.messages.create(
                 model=self.model,
                 max_tokens=4000,
                 system=SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": user_content}],
+                messages=[{"role": "user", "content": _user_content(packet, question)}],
                 output_config={
                     "effort": "medium",
                     "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
@@ -174,13 +288,7 @@ class ClaudeAnswerer:
             data = json.loads(text)
         except json.JSONDecodeError as exc:
             raise AnswererUnavailable("The model answer was not valid JSON.") from exc
-        return RawAnswer(
-            answer=str(data.get("answer", "")).strip(),
-            citations=tuple(str(item) for item in data.get("citations", [])),
-            uncertainty=str(data.get("uncertainty", "")).strip(),
-            provider="anthropic",
-            model=getattr(response, "model", self.model),
-        )
+        return _raw_from_payload(data, "anthropic", getattr(response, "model", self.model))
 
 
 _TOKEN_RE = re.compile(r"[a-z0-9]{3,}")
@@ -339,7 +447,12 @@ def _best_sentence(source: Source, terms: set[str]) -> tuple[str, int]:
     return best[:280], best_overlap
 
 
-def _credentials_configured() -> bool:
+def _credentials_configured(provider: str = "anthropic") -> bool:
+    if provider == "bedrock":
+        return any(
+            os.getenv(name)
+            for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_PROFILE")
+        )
     if any(
         os.getenv(name)
         for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE")
@@ -354,13 +467,19 @@ class ClaimAssistant:
         repositories: Repositories,
         *,
         mode: str = "auto",
+        provider: str = "bedrock",
+        model: str = "",
         claude: Answerer | None = None,
         local: Answerer | None = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown assistant mode {mode!r}; expected one of {MODES}.")
+        if provider not in PROVIDERS:
+            raise ValueError(f"Unknown model provider {provider!r}; expected one of {PROVIDERS}.")
         self.repositories = repositories
         self.mode = mode
+        self.provider = provider
+        self.model = model
         self.claude = claude
         self.local = local or LocalAnswerer()
 
@@ -373,9 +492,14 @@ class ClaimAssistant:
             return None, None
         if self.claude is not None:
             return self.claude, None
-        if self.mode == "auto" and not _credentials_configured():
-            return None, "No Anthropic credentials are configured, so local rules answered."
-        self.claude = ClaudeAnswerer()
+        if self.mode == "auto" and not _credentials_configured(self.provider):
+            label = "AWS Bedrock" if self.provider == "bedrock" else "Anthropic"
+            return None, f"No {label} credentials are configured, so local rules answered."
+        model = self.model or DEFAULT_MODELS[self.provider]
+        if self.provider == "bedrock":
+            self.claude = BedrockAnswerer(model=model)
+        else:
+            self.claude = ClaudeAnswerer(model=model)
         return self.claude, None
 
     def ask(self, claim_number: str, question: str) -> ClaimAnswer | None:
@@ -401,19 +525,30 @@ class ClaimAssistant:
                 model="decision-guard",
                 declined_decision=True,
             )
+        # Names, addresses and legacy refs typed into the question are removed the same way
+        # as in the packet; answerers only ever see the cleaned question.
+        safe_question = packet.clean_question(question)
         primary, fallback_reason = self._primary()
         raw: RawAnswer | None = None
         if primary is not None:
             try:
-                raw = primary.answer(packet, question)
+                raw = primary.answer(packet, safe_question)
             except AnswererUnavailable as exc:
                 fallback_reason = f"{exc} Local rules answered instead."
         if raw is None:
-            raw = self.local.answer(packet, question)
-        return self._finalise(packet, question, raw, fallback_reason)
+            raw = self.local.answer(packet, safe_question)
+        return self._finalise(
+            packet, question, raw, fallback_reason, question_redacted=safe_question != question
+        )
 
     def _finalise(
-        self, packet: ClaimPacket, question: str, raw: RawAnswer, fallback_reason: str | None
+        self,
+        packet: ClaimPacket,
+        question: str,
+        raw: RawAnswer,
+        fallback_reason: str | None,
+        *,
+        question_redacted: bool = False,
     ) -> ClaimAnswer:
         citations: list[Citation] = []
         dropped: list[str] = []
@@ -435,4 +570,5 @@ class ClaimAssistant:
             model=raw.model,
             fallback_reason=fallback_reason,
             dropped_citations=tuple(dropped),
+            question_redacted=question_redacted,
         )

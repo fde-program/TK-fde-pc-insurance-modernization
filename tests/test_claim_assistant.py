@@ -5,8 +5,11 @@ from datetime import date
 
 import pytest
 
+from app.config import Settings
 from app.modernization.claim_assistant import (
+    NOVA_LITE_MODEL,
     AnswererUnavailable,
+    BedrockAnswerer,
     ClaimAssistant,
     RawAnswer,
 )
@@ -232,3 +235,232 @@ def test_redactor_handles_polaris_name_format_and_legacy_refs():
     )
     for leaked in ("Riley", "North", "Moss Harbor", "884233", "884000", "AS400"):
         assert leaked.lower() not in text.lower()
+
+
+class _FakeBedrockRuntime:
+    """Stands in for the boto3 bedrock-runtime client; nothing leaves the process."""
+
+    def __init__(self, response: dict | None = None, error: Exception | None = None):
+        self.kwargs: dict | None = None
+        self._response = response
+        self._error = error
+
+    def converse(self, **kwargs):
+        self.kwargs = kwargs
+        if self._error:
+            raise self._error
+        return self._response
+
+
+def _converse_response(content: list[dict], stop_reason: str = "tool_use") -> dict:
+    return {
+        "output": {"message": {"role": "assistant", "content": content}},
+        "stopReason": stop_reason,
+    }
+
+
+_ANSWER = {
+    "answer": "Wind began after 14:00.",
+    "citations": ["JVM-EV-260042"],
+    "uncertainty": "",
+}
+
+
+def _bedrock(response=None, error=None) -> BedrockAnswerer:
+    answerer = BedrockAnswerer()
+    answerer._client = _FakeBedrockRuntime(response, error)
+    return answerer
+
+
+def test_bedrock_answerer_sends_nova_lite_a_forced_answer_tool(app):
+    answerer = _bedrock(
+        _converse_response([{"toolUse": {"name": "record_answer", "input": _ANSWER}}])
+    )
+    packet = build_claim_packet(app.state.repositories, "JVM-CL-260014")
+    raw = answerer.answer(packet, "When did the wind begin?")
+    sent = answerer._client.kwargs
+    assert sent["modelId"] == NOVA_LITE_MODEL == "us.amazon.nova-lite-v1:0"
+    assert sent["toolConfig"]["toolChoice"] == {"any": {}}
+    assert sent["inferenceConfig"]["temperature"] == 0
+    assert packet.to_model_input() in sent["messages"][0]["content"][0]["text"]
+    assert raw.provider == "bedrock"
+    assert raw.model == NOVA_LITE_MODEL
+    assert raw.citations == ("JVM-EV-260042",)
+
+
+def test_bedrock_request_contains_no_names_addresses_or_legacy_refs(app):
+    answerer = _bedrock(
+        _converse_response([{"toolUse": {"name": "record_answer", "input": _ANSWER}}])
+    )
+    for claim_number in SEEDED_CLAIMS:
+        packet = build_claim_packet(app.state.repositories, claim_number)
+        answerer.answer(packet, "What happened?")
+        sent = str(answerer._client.kwargs)
+        for value in _sensitive_values(app.state.settings.database_path):
+            assert value not in sent, (claim_number, value)
+
+
+def test_bedrock_answerer_accepts_json_text_when_no_tool_is_used(app):
+    text = 'Here it is: {"answer": "No evidence yet.", "citations": ["CLAIM"], "uncertainty": ""}'
+    answerer = _bedrock(_converse_response([{"text": text}], stop_reason="end_turn"))
+    packet = build_claim_packet(app.state.repositories, "JVM-CL-260016")
+    raw = answerer.answer(packet, "What evidence is on file?")
+    assert raw.answer == "No evidence yet."
+    assert raw.citations == ("CLAIM",)
+
+
+@pytest.mark.parametrize(
+    ("response", "reason"),
+    [
+        (_converse_response([{"text": "no json here"}], stop_reason="end_turn"), "not valid JSON"),
+        (_converse_response([], stop_reason="guardrail_intervened"), "declined"),
+        (_converse_response([], stop_reason="max_tokens"), "cut off"),
+    ],
+)
+def test_bedrock_bad_responses_raise_unavailable(app, response, reason):
+    packet = build_claim_packet(app.state.repositories, "JVM-CL-260014")
+    with pytest.raises(AnswererUnavailable, match=reason):
+        _bedrock(response).answer(packet, "When did the wind begin?")
+
+
+def test_bedrock_client_error_falls_back_with_only_the_error_code(app):
+    from botocore.exceptions import ClientError
+
+    error = ClientError(
+        {"Error": {"Code": "AccessDeniedException", "Message": "details that may echo input"}},
+        "Converse",
+    )
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=_bedrock(error=error))
+    result = assistant.ask("JVM-CL-250902", "What is the dwelling limit?")
+    assert result.provider == "local-rules"
+    assert result.fallback_reason.startswith("Bedrock returned AccessDeniedException.")
+    assert "echo input" not in result.fallback_reason
+    assert "UNKNOWN" in result.answer
+
+
+def test_bedrock_auto_mode_without_aws_credentials_falls_back(app, monkeypatch):
+    for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    assistant = ClaimAssistant(app.state.repositories, mode="auto", provider="bedrock")
+    result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
+    assert result.provider == "local-rules"
+    assert "AWS Bedrock credentials" in result.fallback_reason
+
+
+def test_bedrock_with_a_key_builds_the_nova_lite_answerer(app, monkeypatch):
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-only-not-a-real-key")
+    assistant = ClaimAssistant(app.state.repositories, mode="auto", provider="bedrock")
+    primary, reason = assistant._primary()
+    assert reason is None
+    assert isinstance(primary, BedrockAnswerer)
+    assert primary.model == NOVA_LITE_MODEL
+
+
+def test_unknown_provider_is_rejected(app):
+    with pytest.raises(ValueError):
+        ClaimAssistant(app.state.repositories, provider="openai")
+
+
+def test_settings_default_to_bedrock_and_read_model_from_env(monkeypatch):
+    monkeypatch.delenv("LOSS_DESK_MODEL_PROVIDER", raising=False)
+    monkeypatch.setenv("LOSS_DESK_MODEL", "us.amazon.nova-pro-v1:0")
+    settings = Settings.from_env()
+    assert settings.assistant_provider == "bedrock"
+    assert settings.assistant_model == "us.amazon.nova-pro-v1:0"
+    assert Settings().assistant_mode == "local"
+
+
+def test_bedrock_client_uses_aws_region_even_without_aws_default_region(monkeypatch):
+    # botocore ignores AWS_REGION on its own; the answerer must pass it through.
+    monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    monkeypatch.setenv("AWS_REGION", "us-west-2")
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-only-not-a-real-key")
+    client = BedrockAnswerer()._get_client()
+    assert client.meta.region_name == "us-west-2"
+
+
+def test_bedrock_without_any_region_reports_it(monkeypatch, tmp_path):
+    for name in ("AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "no-config"))
+    with pytest.raises(AnswererUnavailable, match="NoRegionError"):
+        BedrockAnswerer()._get_client()
+
+
+# W1-02: names, addresses and legacy refs typed into the question never reach a model.
+
+
+def _claim_personal_details(database_path, claim_number) -> tuple[str, str, str]:
+    with sqlite3.connect(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT p.holder_name, p.property_address, c.legacy_case_ref
+            FROM claims c JOIN policies p ON p.id = c.policy_id WHERE c.claim_number = ?
+            """,
+            (claim_number,),
+        ).fetchone()
+
+
+@pytest.mark.parametrize("claim_number", SEEDED_CLAIMS)
+def test_typed_question_is_redacted_before_any_answerer_sees_it(app, claim_number):
+    name, address, legacy_ref = _claim_personal_details(
+        app.state.settings.database_path, claim_number
+    )
+    question = f"Did {name} at {address} report damage under AS400-123456 or {legacy_ref}?"
+    model = RecordingAnswerer(_raw())
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=model)
+    result = assistant.ask(claim_number, question)
+    _, sent_question = model.calls[0]
+    for value in (name, *name.replace(",", " ").split(), address, "AS400-123456"):
+        assert value.lower() not in sent_question.lower(), value
+    assert "[policyholder]" in sent_question and "[property address]" in sent_question
+    assert result.question_redacted is True
+    assert result.question == " ".join(question.split())  # shown back to the user only
+
+
+def test_question_without_personal_details_is_sent_unchanged(app):
+    model = RecordingAnswerer(_raw())
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=model)
+    result = assistant.ask("JVM-CL-260014", "How much is the estimate?")
+    assert model.calls[0][1] == "How much is the estimate?"
+    assert result.question_redacted is False
+
+
+def test_bedrock_request_never_carries_a_typed_name(app):
+    name, address, _ = _claim_personal_details(app.state.settings.database_path, "JVM-CL-260014")
+    answerer = _bedrock(
+        _converse_response([{"toolUse": {"name": "record_answer", "input": _ANSWER}}])
+    )
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer)
+    assistant.ask("JVM-CL-260014", f"When did {name} first notice damage at {address}?")
+    sent = str(answerer._client.kwargs)
+    assert name not in sent and address not in sent
+
+
+def test_local_fallback_also_gets_the_redacted_question(app):
+    name, _, _ = _claim_personal_details(app.state.settings.database_path, "JVM-CL-260014")
+    local = RecordingAnswerer(_raw())
+    assistant = ClaimAssistant(app.state.repositories, mode="local", local=local)
+    result = assistant.ask("JVM-CL-260014", f"What did {name} say happened?")
+    assert name not in local.calls[0][1]
+    assert result.question_redacted is True
+
+
+def test_ask_route_tells_the_user_when_details_were_removed(app, client):
+    name, _, _ = _claim_personal_details(app.state.settings.database_path, "JVM-CL-260014")
+    model = RecordingAnswerer(_raw())
+    app.state.claim_assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=model)
+    choose_role(client, "eli.brooks")
+    page = client.get("/claims/JVM-CL-260014")
+    notice = "Personal details removed from your question"
+    response = client.post(
+        "/claims/JVM-CL-260014/ask",
+        data={"question": f"What did {name} report?", "csrf": csrf_from(page)},
+    )
+    assert notice in response.text
+    clean = client.post(
+        "/claims/JVM-CL-260014/ask",
+        data={"question": "What was reported?", "csrf": csrf_from(page)},
+    )
+    assert notice not in clean.text
