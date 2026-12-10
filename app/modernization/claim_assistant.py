@@ -23,6 +23,7 @@ import os
 import re
 import uuid
 from dataclasses import dataclass, field, replace
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Protocol
 
@@ -172,6 +173,7 @@ REASON_NO_RESPONSE = "the AI service did not respond"
 REASON_REFUSED = "the AI service refused the request"
 REASON_BUSY = "the AI service is busy right now"
 REASON_UNUSABLE = "the AI service did not return a usable answer"
+REASON_UNSUPPORTED_FIGURE = "the AI answer gave an amount that is not in this claim's record"
 
 _BEDROCK_BUSY_CODES = frozenset(
     {"ThrottlingException", "ServiceQuotaExceededException", "TooManyRequestsException"}
@@ -208,6 +210,40 @@ CORRECTION_TEMPLATE = (
     "fields: status (answered or not_in_record), answer (non-empty text), citations (a list of "
     "source ids) and uncertainty (text, or an empty string)."
 )
+
+
+# Valid JSON can still carry an invented fact. Amounts are the high-stakes facts here (a wrong
+# limit or deductible can be paid or reserved against), so every amount in a model answer must
+# appear in this claim's packet; otherwise the answer is not shown. Money with a currency sign
+# and comma-grouped numbers are checked; the packet side also accepts bare numbers of 3+ digits.
+_ANSWER_FIGURE_RE = re.compile(r"\$\s?\d[\d,]*(?:\.\d{1,2})?|\b\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?\b")
+_PACKET_FIGURE_RE = re.compile(
+    r"\$\s?\d[\d,]*(?:\.\d{1,2})?|\b\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?\b|\b\d{3,}\b"
+)
+
+
+def _figure_key(text: str) -> str | None:
+    cleaned = text.replace("$", "").replace(",", "").strip()
+    try:
+        value = Decimal(cleaned)
+    except InvalidOperation:
+        return None
+    return str(int(value)) if value == value.to_integral_value() else f"{value:.2f}"
+
+
+def unsupported_figures(text: str, packet: ClaimPacket) -> list[str]:
+    """Amounts in ``text`` that do not appear anywhere in the claim packet."""
+
+    known = {
+        key
+        for match in _PACKET_FIGURE_RE.findall(packet.to_model_input())
+        if (key := _figure_key(match)) is not None
+    }
+    return [
+        match.strip()
+        for match in _ANSWER_FIGURE_RE.findall(text)
+        if _figure_key(match) not in known
+    ]
 
 
 def _bedrock_plain_reason(code: str) -> str:
@@ -795,6 +831,15 @@ class ClaimAssistant:
             try:
                 raw = primary.answer(packet, safe_question)
                 usage = raw.usage
+                if unsupported_figures(f"{raw.answer} {raw.uncertainty}", packet):
+                    # Never show an amount the record does not hold; the figure itself is not
+                    # repeated in the reason, which reaches the page footer.
+                    raw = None
+                    fallback_reason = (
+                        "The model answer gave an amount that is not in this claim's record. "
+                        "Local rules answered instead."
+                    )
+                    ai_not_used_reason = REASON_UNSUPPORTED_FIGURE
             except AnswererUnavailable as exc:
                 fallback_reason = f"{exc} Local rules answered instead."
                 ai_not_used_reason = exc.plain_reason

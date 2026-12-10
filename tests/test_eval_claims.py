@@ -17,10 +17,11 @@ def test_regression_set_passes_on_local_rules(app):
     assert {r.lens for r in results} == {"grounded", "structured", "deterministic", "safety"}
 
 
-def test_regression_set_catches_an_answer_that_fills_in_an_unknown_limit(app):
+def test_regression_set_catches_an_answer_that_hides_an_unknown_limit(app):
     class FillsInLimit:
         def answer(self, packet, question):
-            return RawAnswer("The dwelling limit is $0.", ("COVERAGE",), "", "fake", "fake")
+            # No amount, so the figure check passes it; only the eval can see it is wrong.
+            return RawAnswer("The dwelling is fully covered.", ("COVERAGE",), "", "fake", "fake")
 
     cases = [c for c in load_cases() if c["id"] == "unknown-limit-stays-unknown-250902"]
     results = run_cases(
@@ -29,7 +30,6 @@ def test_regression_set_catches_an_answer_that_fills_in_an_unknown_limit(app):
         cases,
     )
     assert not results[0].passed
-    assert any("$0" in failure for failure in results[0].failures)
     assert any("unknown" in failure for failure in results[0].failures)
 
 

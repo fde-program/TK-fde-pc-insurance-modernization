@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.modernization.claim_assistant import (
     BEDROCK_CACHE_POINT,
     SYSTEM_PROMPT,
     ClaimAssistant,
     bedrock_request,
     claude_request,
+    unsupported_figures,
 )
 from app.modernization.claim_context import build_claim_packet
 from app.modernization.usage import TokenUsage, UsageLedger, bedrock_usage
@@ -205,3 +208,48 @@ def test_refusals_and_cut_offs_are_not_retried(app):
         answer = _ask_with(app, client)
         assert len(client.sent) == 1
         assert answer.provider == "local-rules"
+
+
+# --- grounding: amounts must come from the record -----------------------------------------
+
+
+def _answer(text, citations=("COVERAGE",)):
+    return {"status": "answered", "answer": text, "citations": list(citations), "uncertainty": ""}
+
+
+def _ask_model(app, claim, payload):
+    assistant = ClaimAssistant(
+        app.state.repositories, mode="claude", claude=_answering_bedrock(payload)
+    )
+    return assistant.ask(claim, "What is the dwelling limit?")
+
+
+def test_amounts_that_are_in_the_record_are_shown(app):
+    answer = _ask_model(
+        app, "JVM-CL-260014", _answer("The dwelling limit is $420,000 and the deductible $2,500.")
+    )
+    assert answer.provider == "bedrock"
+
+
+@pytest.mark.parametrize(
+    ("claim", "text"),
+    [
+        ("JVM-CL-260014", "The dwelling limit is $500,000."),  # invented
+        ("JVM-CL-250902", "The dwelling limit is $0."),  # unknown filled in
+        ("JVM-CL-260014", "The contractor estimate is 4,900."),  # near miss, no $ sign
+    ],
+)
+def test_an_amount_not_in_the_record_is_never_shown(app, claim, text):
+    answer = _ask_model(app, claim, _answer(text))
+    assert answer.provider == "local-rules"
+    assert answer.ai_not_used_reason == (
+        "the AI answer gave an amount that is not in this claim's record"
+    )
+    assert text not in answer.answer
+
+
+def test_figure_check_matches_formats_not_strings(app):
+    packet = _packet(app)
+    assert unsupported_figures("Estimate $4800.00, limit 420,000.", packet) == []
+    assert unsupported_figures("Wind began at 14:00 on day 3.", packet) == []
+    assert unsupported_figures("Deductible $25,000.", packet) == ["$25,000"]
