@@ -173,6 +173,7 @@ REASON_NO_RESPONSE = "the AI service did not respond"
 REASON_REFUSED = "the AI service refused the request"
 REASON_BUSY = "the AI service is busy right now"
 REASON_UNUSABLE = "the AI service did not return a usable answer"
+REASON_BLOCKED = "the AI safety filter blocked this answer"
 REASON_UNSUPPORTED_FIGURE = "the AI answer gave an amount that is not in this claim's record"
 
 _BEDROCK_BUSY_CODES = frozenset(
@@ -284,15 +285,36 @@ def _correction_content(problem: str | None) -> list[str]:
     return [CORRECTION_TEMPLATE.format(problem=problem)] if problem else []
 
 
+def bedrock_guardrail_from_env() -> dict | None:
+    """Optional Amazon Bedrock Guardrails screening, configured only by environment.
+
+    LOSS_DESK_BEDROCK_GUARDRAIL_ID names a guardrail created in the AWS account (content filters,
+    prompt-attack filter, denied topics, PII). LOSS_DESK_BEDROCK_GUARDRAIL_VERSION defaults to
+    DRAFT. It screens policy-shaped failures; it does not replace the schema check, the
+    citation check, the figure check or the decision guard, which stay in code.
+    """
+
+    identifier = os.getenv("LOSS_DESK_BEDROCK_GUARDRAIL_ID", "").strip()
+    if not identifier:
+        return None
+    version = os.getenv("LOSS_DESK_BEDROCK_GUARDRAIL_VERSION", "").strip() or "DRAFT"
+    # Trace stays off: a trace can echo the screened text back into the response.
+    return {"guardrailIdentifier": identifier, "guardrailVersion": version, "trace": "disabled"}
+
+
 def bedrock_request(
-    model: str, packet: ClaimPacket, question: str, correction: str | None = None
+    model: str,
+    packet: ClaimPacket,
+    question: str,
+    correction: str | None = None,
+    guardrail: dict | None = None,
 ) -> dict:
     """The Converse request, stable prefix first. Built in one place so tests can pin it.
 
     A corrected retry adds one text block after the question, so the cached prefix still hits.
     """
 
-    return {
+    request = {
         "modelId": model,
         "system": [{"text": SYSTEM_PROMPT}, BEDROCK_CACHE_POINT],
         "messages": [
@@ -309,6 +331,9 @@ def bedrock_request(
         "inferenceConfig": {"maxTokens": 1000, "temperature": 0},
         "toolConfig": {"tools": [ANSWER_TOOL], "toolChoice": {"any": {}}},
     }
+    if guardrail:
+        request["guardrailConfig"] = guardrail
+    return request
 
 
 def claude_request(
@@ -434,9 +459,16 @@ class BedrockAnswerer:
     ``AWS_REGION``.
     """
 
-    def __init__(self, *, model: str = NOVA_LITE_MODEL, timeout_seconds: float = 45.0) -> None:
+    def __init__(
+        self,
+        *,
+        model: str = NOVA_LITE_MODEL,
+        timeout_seconds: float = 45.0,
+        guardrail: dict | None = None,
+    ) -> None:
         self.model = model
         self.timeout_seconds = timeout_seconds
+        self.guardrail = guardrail if guardrail is not None else bedrock_guardrail_from_env()
         self._client = None
 
     def _get_client(self):
@@ -474,7 +506,9 @@ class BedrockAnswerer:
 
         client = self._get_client()
         try:
-            return client.converse(**bedrock_request(self.model, packet, question, correction))
+            return client.converse(
+                **bedrock_request(self.model, packet, question, correction, self.guardrail)
+            )
         except ClientError as exc:
             # Only the error code is surfaced: AWS messages can echo request details.
             code = exc.response.get("Error", {}).get("Code", "an error")
@@ -489,7 +523,8 @@ class BedrockAnswerer:
     def _parse(self, response: dict) -> RawAnswer:
         stop_reason = response.get("stopReason")
         if stop_reason in ("guardrail_intervened", "content_filtered"):
-            raise AnswererUnavailable("The model declined to answer.")
+            # The blocked text and any canned message are discarded, never shown or logged.
+            raise AnswererUnavailable("The model declined to answer.", REASON_BLOCKED)
         if stop_reason == "max_tokens":
             raise AnswererUnavailable("The model answer was cut off.")
         blocks = response.get("output", {}).get("message", {}).get("content", [])

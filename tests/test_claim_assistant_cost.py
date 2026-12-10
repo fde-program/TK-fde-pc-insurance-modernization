@@ -8,6 +8,7 @@ from app.modernization.claim_assistant import (
     BEDROCK_CACHE_POINT,
     SYSTEM_PROMPT,
     ClaimAssistant,
+    bedrock_guardrail_from_env,
     bedrock_request,
     claude_request,
     unsupported_figures,
@@ -253,3 +254,35 @@ def test_figure_check_matches_formats_not_strings(app):
     assert unsupported_figures("Estimate $4800.00, limit 420,000.", packet) == []
     assert unsupported_figures("Wind began at 14:00 on day 3.", packet) == []
     assert unsupported_figures("Deductible $25,000.", packet) == ["$25,000"]
+
+
+# --- optional managed guardrail -----------------------------------------------------------
+
+
+def test_no_guardrail_config_is_sent_unless_one_is_configured(app, monkeypatch):
+    monkeypatch.delenv("LOSS_DESK_BEDROCK_GUARDRAIL_ID", raising=False)
+    answerer = _answering_bedrock()
+    answerer.guardrail = bedrock_guardrail_from_env()
+    answerer.answer(_packet(app), "When did the wind begin?")
+    assert "guardrailConfig" not in answerer._client.kwargs
+
+
+def test_a_configured_guardrail_screens_every_call_with_trace_off(app, monkeypatch):
+    monkeypatch.setenv("LOSS_DESK_BEDROCK_GUARDRAIL_ID", "gr-test")
+    monkeypatch.delenv("LOSS_DESK_BEDROCK_GUARDRAIL_VERSION", raising=False)
+    answerer = _answering_bedrock()
+    answerer.guardrail = bedrock_guardrail_from_env()
+    answerer.answer(_packet(app), "When did the wind begin?")
+    assert answerer._client.kwargs["guardrailConfig"] == {
+        "guardrailIdentifier": "gr-test",
+        "guardrailVersion": "DRAFT",
+        "trace": "disabled",
+    }
+
+
+def test_a_guardrail_block_falls_back_with_a_plain_reason(app):
+    client = _Sequence(_converse_response([], stop_reason="guardrail_intervened"))
+    answer = _ask_with(app, client)
+    assert answer.provider == "local-rules"
+    assert answer.ai_not_used_reason == "the AI safety filter blocked this answer"
+    assert len(client.sent) == 1

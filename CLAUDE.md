@@ -52,7 +52,7 @@ uv run python -m scripts.dispatch_outbox --crash-after 1
 uv run python -m scripts.dispatch_outbox
 ```
 
-Config comes from env vars in `app/config.py` (`LOSS_DESK_DB`, `LOSS_DESK_SEED`, `LOSS_DESK_BRIDGE_KEY`, `LOSS_DESK_OUTBOX_LEDGER`, `LOSS_DESK_ASSISTANT` = `auto`/`claude`/`local`/`off`, `LOSS_DESK_MODEL_PROVIDER` = `bedrock` (default)/`anthropic`, `LOSS_DESK_MODEL`, ...). The `Settings` dataclass default for the assistant is `local`, so tests never call a model. Tests build an isolated app via `create_app(Settings(database_path=tmp_path/...))` in `tests/conftest.py`; use its `client`, `choose_role(client, actor_id)` and `csrf_from(response)` helpers for mutation tests.
+Config comes from env vars in `app/config.py` (`LOSS_DESK_DB`, `LOSS_DESK_SEED`, `LOSS_DESK_BRIDGE_KEY`, `LOSS_DESK_OUTBOX_LEDGER`, `LOSS_DESK_ASSISTANT` = `auto`/`claude`/`local`/`off`, `LOSS_DESK_MODEL_PROVIDER` = `bedrock` (default)/`anthropic`, `LOSS_DESK_MODEL`, optional `LOSS_DESK_BEDROCK_GUARDRAIL_ID`/`_VERSION` for Amazon Bedrock Guardrails, ...). The `Settings` dataclass default for the assistant is `local`, so tests never call a model. Tests build an isolated app via `create_app(Settings(database_path=tmp_path/...))` in `tests/conftest.py`; use its `client`, `choose_role(client, actor_id)` and `csrf_from(response)` helpers for mutation tests.
 
 Ruff: line length 100, rules `E,F,I,B,UP,S` (bandit; `S101` ignored).
 
