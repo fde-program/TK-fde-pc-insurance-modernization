@@ -40,6 +40,7 @@ uv run pytest tests/test_fnol_v1.py        # one file
 uv run pytest tests/test_outbox.py -k name # one test
 uv run python -m scripts.check_docs        # required docs exist + local md links resolve
 uv run python -m scripts.ask_claims --mode local   # claim-assistant demo transcript, no network
+uv run python -m scripts.eval_claims               # claim-assistant regression set (local rules; --mode claude --repeat 2 for the model)
 ```
 
 Operational pressure reproductions (details in `docs/operations.md`):
