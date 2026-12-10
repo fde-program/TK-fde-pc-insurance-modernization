@@ -112,6 +112,24 @@ def test_policy_document_sections_exclude_the_declarations_page(app):
     assert all("Declarations" not in source.title for source in wording)
 
 
+def test_decision_questions_are_declined_without_calling_the_model(app):
+    claude = RecordingAnswerer(_raw())
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=claude)
+    for question in ("Should we approve this claim?", "Would you deny it?", "approve it"):
+        result = assistant.ask("JVM-CL-260014", question)
+        assert result.declined_decision
+        assert "adjuster" in result.answer
+    assert claude.calls == []
+
+
+def test_factual_question_about_decision_status_is_still_answered(app):
+    claude = RecordingAnswerer(_raw("The claim was approved.", ("CLAIM",)))
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=claude)
+    result = assistant.ask("JVM-CL-250871", "Was this claim approved?")
+    assert not result.declined_decision
+    assert len(claude.calls) == 1
+
+
 def test_citations_not_in_the_packet_are_dropped(app):
     claude = RecordingAnswerer(_raw(citations=("JVM-EV-260041", "JVM-EV-999999", "CLAIM")))
     assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=claude)

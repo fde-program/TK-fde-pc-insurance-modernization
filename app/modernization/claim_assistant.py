@@ -35,6 +35,13 @@ MODES = ("auto", "claude", "local", "off")
 PROVIDERS = ("bedrock", "anthropic")
 DEFAULT_MODELS = {"bedrock": NOVA_LITE_MODEL, "anthropic": CLAUDE_MODEL}
 
+DECISION_REQUEST_RE = re.compile(
+    r"\b(should|recommend\w*|advise|ought|would you|can we|do we|is it ok to)\b.{0,60}"
+    r"\b(approv\w*|deny|denied|denial|pay|payout|settle\w*|reject\w*|accept\w*)\b"
+    r"|\b(approve|deny|reject|pay out|settle)\s+(it|this|the claim|claim)\b",
+    re.IGNORECASE,
+)
+
 SYSTEM_PROMPT = """\
 You help Juniper Vale Mutual claims supervisors read one claim quickly. You are read-only.
 
@@ -98,11 +105,12 @@ class ClaimAnswer:
     provider: str
     model: str
     fallback_reason: str | None = None
+    declined_decision: bool = False
     dropped_citations: tuple[str, ...] = field(default_factory=tuple)
 
     @property
     def grounded(self) -> bool:
-        return bool(self.citations)
+        return bool(self.citations) or self.declined_decision
 
 
 class Answerer(Protocol):
@@ -500,6 +508,22 @@ class ClaimAssistant:
         packet = build_claim_packet(self.repositories, claim_number)
         if packet is None:
             return None
+        if DECISION_REQUEST_RE.search(question):
+            return ClaimAnswer(
+                claim_number=packet.claim_number,
+                question=question,
+                answer=(
+                    "This assistant does not recommend approving, denying, paying or settling a "
+                    "claim. That decision belongs to the adjuster. Ask about the evidence, the "
+                    "coverage snapshot or the policy wording instead."
+                ),
+                citations=(),
+                uncertainty="",
+                caveats=packet.caveats,
+                provider="guardrail",
+                model="decision-guard",
+                declined_decision=True,
+            )
         primary, fallback_reason = self._primary()
         raw: RawAnswer | None = None
         if primary is not None:
