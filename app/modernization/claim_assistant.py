@@ -108,6 +108,8 @@ class ClaimAnswer:
     declined_decision: bool = False
     dropped_citations: tuple[str, ...] = field(default_factory=tuple)
     question_redacted: bool = False
+    # Set whenever the built-in rules answered instead of the AI model (W1-03).
+    ai_not_used_reason: str | None = None
 
     @property
     def grounded(self) -> bool:
@@ -118,8 +120,42 @@ class Answerer(Protocol):
     def answer(self, packet: ClaimPacket, question: str) -> RawAnswer: ...
 
 
+# Plain-words reasons shown to supervisors when the AI model was not used (W1-03). The
+# technical reason stays in ``fallback_reason`` for the footer and the transcript.
+REASON_TURNED_OFF = "the AI service is turned off on this server"
+REASON_NOT_SET_UP = "the AI service is not set up on this server"
+REASON_NO_RESPONSE = "the AI service did not respond"
+REASON_REFUSED = "the AI service refused the request"
+REASON_BUSY = "the AI service is busy right now"
+REASON_UNUSABLE = "the AI service did not return a usable answer"
+
+_BEDROCK_BUSY_CODES = frozenset(
+    {"ThrottlingException", "ServiceQuotaExceededException", "TooManyRequestsException"}
+)
+_BEDROCK_DOWN_CODES = frozenset(
+    {
+        "InternalServerException",
+        "ServiceUnavailableException",
+        "ModelNotReadyException",
+        "ModelTimeoutException",
+    }
+)
+
+
 class AnswererUnavailable(RuntimeError):
     """The answerer could not produce an answer; the caller falls back."""
+
+    def __init__(self, message: str, plain_reason: str = REASON_UNUSABLE) -> None:
+        super().__init__(message)
+        self.plain_reason = plain_reason
+
+
+def _bedrock_plain_reason(code: str) -> str:
+    if code in _BEDROCK_BUSY_CODES:
+        return REASON_BUSY
+    if code in _BEDROCK_DOWN_CODES:
+        return REASON_NO_RESPONSE
+    return REASON_REFUSED
 
 
 def _user_content(packet: ClaimPacket, question: str) -> str:
@@ -173,7 +209,7 @@ class BedrockAnswerer:
                 import boto3
                 from botocore.config import Config
             except ImportError as exc:  # pragma: no cover - dependency is declared
-                raise AnswererUnavailable("boto3 is not installed.") from exc
+                raise AnswererUnavailable("boto3 is not installed.", REASON_NOT_SET_UP) from exc
             # botocore only reads AWS_DEFAULT_REGION (or a profile), so pass AWS_REGION through.
             region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or None
             try:
@@ -189,7 +225,8 @@ class BedrockAnswerer:
             except Exception as exc:  # noqa: BLE001 - botocore raises on a missing region
                 raise AnswererUnavailable(
                     "The Bedrock client could not be configured "
-                    f"({type(exc).__name__}); set AWS_REGION."
+                    f"({type(exc).__name__}); set AWS_REGION.",
+                    REASON_NOT_SET_UP,
                 ) from exc
         return self._client
 
@@ -208,10 +245,12 @@ class BedrockAnswerer:
         except ClientError as exc:
             # Only the error code is surfaced: AWS messages can echo request details.
             code = exc.response.get("Error", {}).get("Code", "an error")
-            raise AnswererUnavailable(f"Bedrock returned {code}.") from exc
+            raise AnswererUnavailable(
+                f"Bedrock returned {code}.", _bedrock_plain_reason(code)
+            ) from exc
         except BotoCoreError as exc:
             raise AnswererUnavailable(
-                f"Bedrock could not be reached ({type(exc).__name__})."
+                f"Bedrock could not be reached ({type(exc).__name__}).", REASON_NO_RESPONSE
             ) from exc
         stop_reason = response.get("stopReason")
         if stop_reason in ("guardrail_intervened", "content_filtered"):
@@ -247,11 +286,15 @@ class ClaudeAnswerer:
             try:
                 import anthropic
             except ImportError as exc:  # pragma: no cover - dependency is declared
-                raise AnswererUnavailable("Anthropic SDK is not installed.") from exc
+                raise AnswererUnavailable(
+                    "Anthropic SDK is not installed.", REASON_NOT_SET_UP
+                ) from exc
             try:
                 self._client = anthropic.Anthropic(timeout=self.timeout_seconds, max_retries=1)
             except Exception as exc:  # noqa: BLE001 - SDK raises on missing credentials
-                raise AnswererUnavailable("No Anthropic credentials are configured.") from exc
+                raise AnswererUnavailable(
+                    "No Anthropic credentials are configured.", REASON_NOT_SET_UP
+                ) from exc
         return self._client
 
     def answer(self, packet: ClaimPacket, question: str) -> RawAnswer:
@@ -272,13 +315,18 @@ class ClaudeAnswerer:
                 fallbacks="default",
             )
         except anthropic.AuthenticationError as exc:
-            raise AnswererUnavailable("Anthropic credentials were rejected.") from exc
+            raise AnswererUnavailable(
+                "Anthropic credentials were rejected.", REASON_REFUSED
+            ) from exc
         except anthropic.RateLimitError as exc:
-            raise AnswererUnavailable("The model is rate limited.") from exc
+            raise AnswererUnavailable("The model is rate limited.", REASON_BUSY) from exc
         except anthropic.APIStatusError as exc:
-            raise AnswererUnavailable(f"The model API returned {exc.status_code}.") from exc
+            plain = REASON_NO_RESPONSE if exc.status_code >= 500 else REASON_REFUSED
+            raise AnswererUnavailable(f"The model API returned {exc.status_code}.", plain) from exc
         except anthropic.APIConnectionError as exc:
-            raise AnswererUnavailable("The model API could not be reached.") from exc
+            raise AnswererUnavailable(
+                "The model API could not be reached.", REASON_NO_RESPONSE
+            ) from exc
         if response.stop_reason == "refusal":
             raise AnswererUnavailable("The model declined to answer.")
         if response.stop_reason == "max_tokens":
@@ -530,15 +578,24 @@ class ClaimAssistant:
         safe_question = packet.clean_question(question)
         primary, fallback_reason = self._primary()
         raw: RawAnswer | None = None
-        if primary is not None:
+        ai_not_used_reason: str | None = None
+        if primary is None:
+            ai_not_used_reason = REASON_TURNED_OFF if self.mode == "local" else REASON_NOT_SET_UP
+        else:
             try:
                 raw = primary.answer(packet, safe_question)
             except AnswererUnavailable as exc:
                 fallback_reason = f"{exc} Local rules answered instead."
+                ai_not_used_reason = exc.plain_reason
         if raw is None:
             raw = self.local.answer(packet, safe_question)
         return self._finalise(
-            packet, question, raw, fallback_reason, question_redacted=safe_question != question
+            packet,
+            question,
+            raw,
+            fallback_reason,
+            question_redacted=safe_question != question,
+            ai_not_used_reason=ai_not_used_reason,
         )
 
     def _finalise(
@@ -549,6 +606,7 @@ class ClaimAssistant:
         fallback_reason: str | None,
         *,
         question_redacted: bool = False,
+        ai_not_used_reason: str | None = None,
     ) -> ClaimAnswer:
         citations: list[Citation] = []
         dropped: list[str] = []
@@ -571,4 +629,5 @@ class ClaimAssistant:
             fallback_reason=fallback_reason,
             dropped_citations=tuple(dropped),
             question_redacted=question_redacted,
+            ai_not_used_reason=ai_not_used_reason,
         )

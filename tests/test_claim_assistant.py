@@ -464,3 +464,98 @@ def test_ask_route_tells_the_user_when_details_were_removed(app, client):
         data={"question": "What was reported?", "csrf": csrf_from(page)},
     )
     assert notice not in clean.text
+
+
+# W1-03: say plainly when the AI model was not used, with the reason in plain words.
+
+AI_NOT_USED = "The AI model was not used for this answer."
+
+
+def _client_error(code: str):
+    from botocore.exceptions import ClientError
+
+    return ClientError({"Error": {"Code": code, "Message": "x"}}, "Converse")
+
+
+def _endpoint_error():
+    from botocore.exceptions import EndpointConnectionError
+
+    return EndpointConnectionError(endpoint_url="https://bedrock-runtime.example")
+
+
+def test_answer_from_the_model_has_no_ai_not_used_reason(app):
+    answerer = _bedrock(
+        _converse_response([{"toolUse": {"name": "record_answer", "input": _ANSWER}}])
+    )
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer)
+    result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
+    assert result.provider == "bedrock"
+    assert result.ai_not_used_reason is None
+
+
+@pytest.mark.parametrize(
+    ("error", "plain"),
+    [
+        (_client_error("AccessDeniedException"), "the AI service refused the request"),
+        (_client_error("ThrottlingException"), "the AI service is busy right now"),
+        (_client_error("ServiceUnavailableException"), "the AI service did not respond"),
+        (_endpoint_error(), "the AI service did not respond"),
+    ],
+)
+def test_bedrock_failures_give_a_plain_reason(app, error, plain):
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=_bedrock(error=error))
+    result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
+    assert result.provider == "local-rules"
+    assert result.ai_not_used_reason == plain
+
+
+def test_unusable_model_output_gives_a_plain_reason(app):
+    answerer = _bedrock(_converse_response([{"text": "no json"}], stop_reason="end_turn"))
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer)
+    result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
+    assert result.ai_not_used_reason == "the AI service did not return a usable answer"
+
+
+def test_missing_credentials_and_local_mode_give_plain_reasons(app, monkeypatch):
+    for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    auto = ClaimAssistant(app.state.repositories, mode="auto", provider="bedrock")
+    assert auto.ask("JVM-CL-260014", "When did the wind begin?").ai_not_used_reason == (
+        "the AI service is not set up on this server"
+    )
+    local = ClaimAssistant(app.state.repositories, mode="local")
+    assert local.ask("JVM-CL-260014", "When did the wind begin?").ai_not_used_reason == (
+        "the AI service is turned off on this server"
+    )
+
+
+def test_declined_decision_question_shows_no_ai_not_used_notice(app):
+    assistant = ClaimAssistant(app.state.repositories, mode="local")
+    result = assistant.ask("JVM-CL-260014", "Should we approve this claim?")
+    assert result.declined_decision
+    assert result.ai_not_used_reason is None
+
+
+def test_ask_route_shows_the_notice_only_when_the_model_was_not_used(app, client):
+    choose_role(client, "eli.brooks")
+    page = client.get("/claims/JVM-CL-260014")
+    question = {"question": "When did the wind begin?", "csrf": csrf_from(page)}
+
+    app.state.claim_assistant = ClaimAssistant(
+        app.state.repositories,
+        mode="claude",
+        claude=_bedrock(error=_client_error("ServiceUnavailableException")),
+    )
+    fallback = client.post("/claims/JVM-CL-260014/ask", data=question)
+    assert AI_NOT_USED in fallback.text
+    assert "Reason: the AI service did not respond." in fallback.text
+
+    answerer = _bedrock(
+        _converse_response([{"toolUse": {"name": "record_answer", "input": _ANSWER}}])
+    )
+    app.state.claim_assistant = ClaimAssistant(
+        app.state.repositories, mode="claude", claude=answerer
+    )
+    from_model = client.post("/claims/JVM-CL-260014/ask", data=question)
+    assert "Wind began after 14:00." in from_model.text
+    assert AI_NOT_USED not in from_model.text

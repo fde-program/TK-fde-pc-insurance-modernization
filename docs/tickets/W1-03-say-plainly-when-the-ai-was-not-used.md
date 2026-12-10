@@ -1,6 +1,6 @@
 # W1-03 · Say plainly when the AI wasn't used
 
-**Status:** Fallback done; plain notice open · **For:** the desk (supervisors)
+**Status:** Done · **For:** the desk (supervisors)
 
 ## Who it helps
 
@@ -12,21 +12,32 @@ If the AI is unavailable, for example because the key has expired or AWS can't b
 
 ## What the user sees
 
-**Planned:** a visible notice on every answer that didn't come from the AI:
+On every answer that didn't come from the AI, a notice above the answer:
 
-> The AI model was not used for this answer. These are facts from the record, not an AI answer. Reason: the AI service did not respond.
+> **The AI model was not used for this answer.** These are facts from the claim record, not an AI answer. Reason: the AI service did not respond.
 
-**Today:** the fallback works, but the only sign is a small grey line under the answer in technical wording ("Answered by local-rules / claim-facts-v1 …").
+The reason is one of:
+
+| Reason shown | When |
+| --- | --- |
+| the AI service is turned off on this server | The assistant is set to local rules only. |
+| the AI service is not set up on this server | No AWS key or region is configured. |
+| the AI service did not respond | AWS couldn't be reached, or reported it was down. |
+| the AI service is busy right now | AWS is limiting requests. |
+| the AI service refused the request | AWS rejected the key or the request. |
+| the AI service did not return a usable answer | The model's reply was empty, cut off or in the wrong format. |
+
+Answers that did come from the AI show no notice. A declined approve or deny question shows its own message and no notice. The small grey footer still gives the technical detail for whoever looks after the system.
 
 ## Acceptance criteria
 
 - [x] The page still answers and doesn't break when the AI can't be reached.
-- [ ] Those answers show a visible notice: "The AI model was not used for this answer."
-- [ ] The reason is given in plain words, for example "the AI service is not set up" or "the AI service did not respond".
-- [ ] Answers that did come from the AI show no such notice.
+- [x] Those answers show a visible notice: "The AI model was not used for this answer."
+- [x] The reason is given in plain words, for example "the AI service is not set up" or "the AI service did not respond".
+- [x] Answers that did come from the AI show no such notice.
 
 ## How to check
 
-Start the app without the AWS key, then ask any question.
+Start the app without the AWS key, open `JVM-CL-260014` and ask any question. The notice appears with "Reason: the AI service is not set up on this server."
 
-Tests: [test_claim_assistant.py](../../tests/test_claim_assistant.py) (`test_model_failure_falls_back_to_local_rules`, `test_bedrock_auto_mode_without_aws_credentials_falls_back`). Tests for the notice will be added with the change.
+Tests: [test_claim_assistant.py](../../tests/test_claim_assistant.py) (`test_bedrock_failures_give_a_plain_reason`, `test_unusable_model_output_gives_a_plain_reason`, `test_missing_credentials_and_local_mode_give_plain_reasons`, `test_answer_from_the_model_has_no_ai_not_used_reason`, `test_declined_decision_question_shows_no_ai_not_used_notice`, `test_ask_route_shows_the_notice_only_when_the_model_was_not_used`, `test_model_failure_falls_back_to_local_rules`).
