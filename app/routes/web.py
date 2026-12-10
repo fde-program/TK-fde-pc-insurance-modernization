@@ -190,7 +190,7 @@ def ask_about_claim(
     question = question.strip()
     if not question:
         return _render_claim(request, claim_number, assistant_error="Type a question first.")
-    answer = assistant.ask(claim_number, question)
+    answer = assistant.ask(claim_number, question, actor_id=actor.id)
     if answer is None:
         raise HTTPException(status_code=404, detail="Claim not found.")
     return _render_claim(request, claim_number, assistant_answer=answer)

@@ -5,10 +5,14 @@ from __future__ import annotations
 from app.modernization.claim_assistant import (
     BEDROCK_CACHE_POINT,
     SYSTEM_PROMPT,
+    ClaimAssistant,
     bedrock_request,
     claude_request,
 )
 from app.modernization.claim_context import build_claim_packet
+from app.modernization.usage import TokenUsage, UsageLedger, bedrock_usage
+from tests.conftest import choose_role, csrf_from
+from tests.test_claim_assistant import _ANSWER, _bedrock, _converse_response
 
 
 def _packet(app, claim_number="JVM-CL-260014"):
@@ -41,3 +45,103 @@ def test_claude_request_marks_the_same_two_boundaries(app):
     packet_block, question_block = sent["messages"][0]["content"]
     assert packet_block["cache_control"] == {"type": "ephemeral"}
     assert "cache_control" not in question_block
+
+
+# --- token spend ---------------------------------------------------------------------------
+
+_USAGE = {
+    "inputTokens": 40,
+    "outputTokens": 60,
+    "cacheReadInputTokens": 1900,
+    "cacheWriteInputTokens": 0,
+}
+
+
+def _answering_bedrock(payload=None, usage=None):
+    response = _converse_response(
+        [{"toolUse": {"name": "record_answer", "input": payload or _ANSWER}}]
+    )
+    response["usage"] = usage or _USAGE
+    return _bedrock(response)
+
+
+def test_bedrock_usage_reads_the_converse_counts():
+    assert bedrock_usage({"usage": _USAGE}) == TokenUsage(40, 60, 1900, 0, 1)
+    assert bedrock_usage({}) == TokenUsage(0, 0, 0, 0, 1)
+
+
+def test_each_model_answer_records_tokens_per_feature_and_user(app):
+    ledger = UsageLedger()
+    assistant = ClaimAssistant(
+        app.state.repositories, mode="claude", claude=_answering_bedrock(), ledger=ledger
+    )
+    answer = assistant.ask("JVM-CL-260014", "When did the wind begin?", actor_id="eli.brooks")
+    assistant.ask("JVM-CL-260014", "What evidence is there?", actor_id="theo.martin")
+    assert answer.usage == TokenUsage(40, 60, 1900, 0, 1)
+    summary = ledger.summary()
+    assert summary["runs"] == 2
+    assert summary["total"]["calls"] == 2
+    assert summary["total"]["cache_read_tokens"] == 3800
+    assert set(summary["by_actor"]) == {"eli.brooks", "theo.martin"}
+    assert summary["by_feature"]["claim-qa"]["output_tokens"] == 120
+    assert {run["outcome"] for run in summary["recent_runs"]} == {"answered"}
+
+
+def test_a_rejected_reply_still_counts_as_spend(app):
+    ledger = UsageLedger()
+    bad = {"status": "maybe", "answer": "x", "citations": [], "uncertainty": ""}
+    assistant = ClaimAssistant(
+        app.state.repositories, mode="claude", claude=_answering_bedrock(bad), ledger=ledger
+    )
+    answer = assistant.ask("JVM-CL-260014", "When did the wind begin?", actor_id="eli.brooks")
+    assert answer.provider == "local-rules"
+    assert answer.usage is not None and answer.usage.calls >= 1
+    assert ledger.summary()["recent_runs"][0]["outcome"] == "fell_back"
+
+
+def test_local_rules_and_the_decision_guard_spend_nothing(app):
+    ledger = UsageLedger()
+    local = ClaimAssistant(app.state.repositories, mode="local", ledger=ledger)
+    assert local.ask("JVM-CL-260014", "When did the wind begin?").usage is None
+    guarded = ClaimAssistant(
+        app.state.repositories, mode="claude", claude=_answering_bedrock(), ledger=ledger
+    )
+    assert guarded.ask("JVM-CL-260014", "Should we approve this claim?").usage is None
+    assert ledger.summary()["runs"] == 0
+
+
+def test_ledger_never_holds_questions_answers_or_claim_data(app):
+    ledger = UsageLedger()
+    assistant = ClaimAssistant(
+        app.state.repositories, mode="claude", claude=_answering_bedrock(), ledger=ledger
+    )
+    assistant.ask("JVM-CL-260014", "When did the wind begin?", actor_id="eli.brooks")
+    dumped = str(ledger.summary())
+    for text in ("wind", "Wind began", "JVM-CL-260014", "JVM-EV-260042"):
+        assert text not in dumped
+
+
+def test_usage_endpoint_is_for_the_technical_lead_only(app, client):
+    app.state.claim_assistant = ClaimAssistant(
+        app.state.repositories, mode="claude", claude=_answering_bedrock()
+    )
+    app.state.claim_assistant.ask("JVM-CL-260014", "When did the wind begin?", actor_id="x")
+    choose_role(client, "eli.brooks")
+    assert client.get("/api/assistant/usage").status_code == 403
+    choose_role(client, "theo.martin")
+    body = client.get("/api/assistant/usage").json()
+    assert body["runs"] == 1 and body["total"]["output_tokens"] == 60
+
+
+def test_asking_on_the_claim_page_records_the_signed_in_user(app, client):
+    app.state.claim_assistant = ClaimAssistant(
+        app.state.repositories, mode="claude", claude=_answering_bedrock()
+    )
+    choose_role(client, "eli.brooks")
+    page = client.get("/claims/JVM-CL-260014")
+    response = client.post(
+        "/claims/JVM-CL-260014/ask",
+        data={"question": "When did the wind begin?", "csrf": csrf_from(page)},
+    )
+    assert response.status_code == 200
+    assert set(app.state.claim_assistant.ledger.summary()["by_actor"]) == {"eli.brooks"}

@@ -21,11 +21,19 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
 from app.modernization.claim_context import ClaimPacket, Source, build_claim_packet
+from app.modernization.usage import (
+    TokenUsage,
+    UsageLedger,
+    UsageRecord,
+    bedrock_usage,
+    claude_usage,
+)
 from app.repositories import Repositories
 
 CLAUDE_MODEL = "claude-opus-5-5"
@@ -112,6 +120,8 @@ class RawAnswer:
     provider: str
     model: str
     status: str = "answered"
+    # Tokens the model calls behind this answer consumed; None for the local rules.
+    usage: TokenUsage | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +152,8 @@ class ClaimAnswer:
     prompt_version: str | None = None
     # "answered", or "not_in_record" when the record honestly does not answer the question.
     status: str = "answered"
+    # Tokens spent on model calls for this question, including a call whose reply was rejected.
+    usage: TokenUsage | None = None
 
     @property
     def grounded(self) -> bool:
@@ -180,6 +192,8 @@ class AnswererUnavailable(RuntimeError):
     def __init__(self, message: str, plain_reason: str = REASON_UNUSABLE) -> None:
         super().__init__(message)
         self.plain_reason = plain_reason
+        # Set when the model did reply (and was billed) but the reply was rejected.
+        self.usage: TokenUsage | None = None
 
 
 def _bedrock_plain_reason(code: str) -> str:
@@ -353,6 +367,15 @@ class BedrockAnswerer:
             raise AnswererUnavailable(
                 f"Bedrock could not be reached ({type(exc).__name__}).", REASON_NO_RESPONSE
             ) from exc
+        usage = bedrock_usage(response)
+        try:
+            raw = self._parse(response)
+        except AnswererUnavailable as exc:
+            exc.usage = usage
+            raise
+        return replace(raw, usage=usage)
+
+    def _parse(self, response: dict) -> RawAnswer:
         stop_reason = response.get("stopReason")
         if stop_reason in ("guardrail_intervened", "content_filtered"):
             raise AnswererUnavailable("The model declined to answer.")
@@ -421,6 +444,15 @@ class ClaudeAnswerer:
             raise AnswererUnavailable(
                 "The model API could not be reached.", REASON_NO_RESPONSE
             ) from exc
+        usage = claude_usage(response)
+        try:
+            raw = self._parse(response)
+        except AnswererUnavailable as exc:
+            exc.usage = usage
+            raise
+        return replace(raw, usage=usage)
+
+    def _parse(self, response) -> RawAnswer:
         if response.stop_reason == "refusal":
             raise AnswererUnavailable("The model declined to answer.")
         if response.stop_reason == "max_tokens":
@@ -616,6 +648,7 @@ class ClaimAssistant:
         model: str = "",
         claude: Answerer | None = None,
         local: Answerer | None = None,
+        ledger: UsageLedger | None = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown assistant mode {mode!r}; expected one of {MODES}.")
@@ -627,6 +660,7 @@ class ClaimAssistant:
         self.model = model
         self.claude = claude
         self.local = local or LocalAnswerer()
+        self.ledger = ledger or UsageLedger()
 
     @property
     def enabled(self) -> bool:
@@ -647,7 +681,14 @@ class ClaimAssistant:
             self.claude = ClaudeAnswerer(model=model)
         return self.claude, None
 
-    def ask(self, claim_number: str, question: str) -> ClaimAnswer | None:
+    def ask(
+        self,
+        claim_number: str,
+        question: str,
+        *,
+        actor_id: str = "unknown",
+        feature: str = "claim-qa",
+    ) -> ClaimAnswer | None:
         if not self.enabled:
             return None
         question = " ".join(question.split())[:MAX_QUESTION_LENGTH]
@@ -676,14 +717,18 @@ class ClaimAssistant:
         primary, fallback_reason = self._primary()
         raw: RawAnswer | None = None
         ai_not_used_reason: str | None = None
+        usage: TokenUsage | None = None
         if primary is None:
             ai_not_used_reason = REASON_TURNED_OFF if self.mode == "local" else REASON_NOT_SET_UP
         else:
             try:
                 raw = primary.answer(packet, safe_question)
+                usage = raw.usage
             except AnswererUnavailable as exc:
                 fallback_reason = f"{exc} Local rules answered instead."
                 ai_not_used_reason = exc.plain_reason
+                usage = exc.usage
+            self._record_usage(raw, usage, feature, actor_id, answered=raw is not None)
         if raw is None:
             raw = self.local.answer(packet, safe_question)
         return self._finalise(
@@ -693,6 +738,33 @@ class ClaimAssistant:
             fallback_reason,
             question_redacted=safe_question != question,
             ai_not_used_reason=ai_not_used_reason,
+            usage=usage,
+        )
+
+    def _record_usage(
+        self,
+        raw: RawAnswer | None,
+        usage: TokenUsage | None,
+        feature: str,
+        actor_id: str,
+        *,
+        answered: bool,
+    ) -> None:
+        """Record token counts for a model call. Never the question, answer or claim data."""
+
+        if usage is None:
+            return
+        self.ledger.record(
+            UsageRecord(
+                feature=feature,
+                actor_id=actor_id,
+                run_id=uuid.uuid4().hex[:12],
+                provider=raw.provider if raw else self.provider,
+                model=raw.model if raw else (self.model or DEFAULT_MODELS[self.provider]),
+                prompt_version=PROMPT_VERSION,
+                outcome="answered" if answered else "fell_back",
+                usage=usage,
+            )
         )
 
     def _finalise(
@@ -704,6 +776,7 @@ class ClaimAssistant:
         *,
         question_redacted: bool = False,
         ai_not_used_reason: str | None = None,
+        usage: TokenUsage | None = None,
     ) -> ClaimAnswer:
         citations: list[Citation] = []
         dropped: list[str] = []
@@ -729,4 +802,5 @@ class ClaimAssistant:
             ai_not_used_reason=ai_not_used_reason,
             prompt_version=None if ai_not_used_reason else PROMPT_VERSION,
             status=raw.status,
+            usage=usage,
         )
