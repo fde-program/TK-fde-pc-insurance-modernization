@@ -31,6 +31,37 @@
   </div>
 </section>
 
+{% if assistant_enabled %}
+<section class="assistant-panel" id="ask" aria-labelledby="assistant-title">
+  <div class="section-heading">
+    <div>
+      <h2 id="assistant-title">Ask about this claim <span class="assistant-tag">Preview</span></h2>
+      <p>Read-only. It answers from this claim's record, frozen coverage and policy wording, cites what it used, and cannot change the claim. It never recommends approving or denying; that stays with the adjuster.</p>
+    </div>
+  </div>
+  <form class="assistant-form" action="/claims/{{ claim.claim_number }}/ask#ask" method="post" data-progressive-form>
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <div class="field field--grow"><label for="assistant-question">Question</label><input id="assistant-question" name="question" required maxlength="500" value="{{ assistant_answer.question if assistant_answer else '' }}" placeholder="What does the evidence say about when the damage happened?"><small>Names, addresses and legacy case references are removed before anything is sent to a model. Questions and answers are not stored.</small></div>
+    <button type="submit" class="button button--secondary">Ask</button>
+  </form>
+  {% if assistant_error %}<p class="constraint-note constraint-note--warning">{{ assistant_error }}</p>{% endif %}
+  {% if assistant_answer %}
+  <article class="assistant-answer" aria-live="polite">
+    <p class="assistant-answer__text">{{ assistant_answer.answer }}</p>
+    {% if not assistant_answer.grounded %}<p class="constraint-note constraint-note--warning">No source in this claim's record supports this answer. Treat it as unverified.</p>{% endif %}
+    {% if assistant_answer.citations %}
+    <div class="assistant-sources"><h3>Sources used</h3><ul class="citation-list">
+      {% for citation in assistant_answer.citations %}<li>{% if citation.href %}<a href="{{ citation.href }}"><code>{{ citation.source_id }}</code></a>{% else %}<code>{{ citation.source_id }}</code>{% endif %} <span>{{ citation.title }}</span></li>{% endfor %}
+    </ul></div>
+    {% endif %}
+    {% if assistant_answer.uncertainty %}<p class="assistant-uncertainty"><strong>Uncertainty:</strong> {{ assistant_answer.uncertainty }}</p>{% endif %}
+    {% if assistant_answer.caveats %}<ul class="constraint-list assistant-caveats">{% for caveat in assistant_answer.caveats %}<li>{{ caveat }}</li>{% endfor %}</ul>{% endif %}
+    <p class="assistant-meta">Answered by {{ assistant_answer.provider }} / {{ assistant_answer.model }}{% if assistant_answer.fallback_reason %}. {{ assistant_answer.fallback_reason }}{% endif %}</p>
+  </article>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if 'transition_claim' in permissions or 'decide_claim' in permissions %}
 <section class="action-bench" aria-labelledby="action-title">
   <div><h2 id="action-title">Next authorized action</h2><p>Automation may advise later. This starter changes state only through an authorized human form.</p></div>
