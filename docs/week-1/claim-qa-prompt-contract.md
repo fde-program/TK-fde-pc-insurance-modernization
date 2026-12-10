@@ -60,6 +60,7 @@ What sits outside the prompt, in code, because the code can enforce it:
 | --- | --- |
 | `claim-qa/v1` | Week 1 demo: system prompt and three-field schema. |
 | `claim-qa/v2` | The question is declared data. Delimiters are escaped. The prompt is split into input, output and rules sections. `status` enum added (`answered` / `not_in_record`). Replies are validated against the full schema. |
+| `claim-qa/v3` | Day 4. The request is ordered stable-first with two cache boundaries (after the system prompt and after the packet). A reply that breaks the schema gets one retry with a correction block after the question naming the problem; the reply itself is never echoed back. |
 
 ## Evaluation plan
 

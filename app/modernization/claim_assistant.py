@@ -53,7 +53,7 @@ DECISION_REQUEST_RE = re.compile(
 # The prompt is an interface: a versioned template with one data slot. Bump PROMPT_VERSION on
 # any change to SYSTEM_PROMPT, ANSWER_SCHEMA or _user_content, and re-run scripts.eval_claims
 # before and after. History: docs/week-1/claim-qa-prompt-contract.md.
-PROMPT_VERSION = "claim-qa/v2"
+PROMPT_VERSION = "claim-qa/v3"
 
 SYSTEM_PROMPT = """\
 You help Juniper Vale Mutual claims supervisors read one claim quickly. You are read-only.
@@ -196,6 +196,20 @@ class AnswererUnavailable(RuntimeError):
         self.usage: TokenUsage | None = None
 
 
+class SchemaMismatch(AnswererUnavailable):
+    """The model replied, but not in the agreed shape. Worth one corrected retry."""
+
+
+# One corrected retry, never more: each retry is another billable call and more waiting.
+MAX_SCHEMA_RETRIES = 1
+
+CORRECTION_TEMPLATE = (
+    "Your previous reply was rejected: {problem}. Call record_answer exactly once with all four "
+    "fields: status (answered or not_in_record), answer (non-empty text), citations (a list of "
+    "source ids) and uncertainty (text, or an empty string)."
+)
+
+
 def _bedrock_plain_reason(code: str) -> str:
     if code in _BEDROCK_BUSY_CODES:
         return REASON_BUSY
@@ -230,8 +244,17 @@ def _user_content(packet: ClaimPacket, question: str) -> str:
 BEDROCK_CACHE_POINT = {"cachePoint": {"type": "default"}}
 
 
-def bedrock_request(model: str, packet: ClaimPacket, question: str) -> dict:
-    """The Converse request, stable prefix first. Built in one place so tests can pin it."""
+def _correction_content(problem: str | None) -> list[str]:
+    return [CORRECTION_TEMPLATE.format(problem=problem)] if problem else []
+
+
+def bedrock_request(
+    model: str, packet: ClaimPacket, question: str, correction: str | None = None
+) -> dict:
+    """The Converse request, stable prefix first. Built in one place so tests can pin it.
+
+    A corrected retry adds one text block after the question, so the cached prefix still hits.
+    """
 
     return {
         "modelId": model,
@@ -243,6 +266,7 @@ def bedrock_request(model: str, packet: ClaimPacket, question: str) -> dict:
                     {"text": _packet_content(packet)},
                     BEDROCK_CACHE_POINT,
                     {"text": _question_content(question)},
+                    *({"text": text} for text in _correction_content(correction)),
                 ],
             }
         ],
@@ -251,7 +275,9 @@ def bedrock_request(model: str, packet: ClaimPacket, question: str) -> dict:
     }
 
 
-def claude_request(model: str, packet: ClaimPacket, question: str) -> dict:
+def claude_request(
+    model: str, packet: ClaimPacket, question: str, correction: str | None = None
+) -> dict:
     """The Claude API request, with the same stable-first order and cache boundaries."""
 
     ephemeral = {"type": "ephemeral"}
@@ -265,6 +291,7 @@ def claude_request(model: str, packet: ClaimPacket, question: str) -> dict:
                 "content": [
                     {"type": "text", "text": _packet_content(packet), "cache_control": ephemeral},
                     {"type": "text", "text": _question_content(question)},
+                    *({"type": "text", "text": t} for t in _correction_content(correction)),
                 ],
             }
         ],
@@ -275,22 +302,36 @@ def claude_request(model: str, packet: ClaimPacket, question: str) -> dict:
     }
 
 
+def _schema_problem(data: object) -> str | None:
+    """Name the first way a reply breaks ANSWER_SCHEMA, in words safe to send back."""
+
+    if not isinstance(data, dict):
+        return "the reply was not a JSON object"
+    extra = sorted(set(data) - set(ANSWER_SCHEMA["properties"]))
+    if extra:
+        return "the reply had fields that are not in the schema"
+    if data.get("status") not in ANSWER_STATUSES:
+        return "status must be answered or not_in_record"
+    answer = data.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
+        return "answer must be non-empty text"
+    citations = data.get("citations")
+    if not isinstance(citations, list) or not all(isinstance(item, str) for item in citations):
+        return "citations must be a list of source id strings"
+    if not isinstance(data.get("uncertainty"), str):
+        return "uncertainty must be text (use an empty string if nothing limits the answer)"
+    return None
+
+
 def _raw_from_payload(data: object, provider: str, model: str) -> RawAnswer:
     """Validate a reply against ANSWER_SCHEMA; anything off-shape is a handled fallback."""
 
-    if not isinstance(data, dict):
-        raise AnswererUnavailable("The model answer was not in the expected format.")
-    status, answer = data.get("status"), data.get("answer")
-    citations, uncertainty = data.get("citations"), data.get("uncertainty")
-    if (
-        status not in ANSWER_STATUSES
-        or not isinstance(answer, str)
-        or not answer.strip()
-        or not isinstance(citations, list)
-        or not all(isinstance(item, str) for item in citations)
-        or not isinstance(uncertainty, str)
-    ):
-        raise AnswererUnavailable("The model answer did not match the answer schema.")
+    problem = _schema_problem(data)
+    if problem:
+        raise SchemaMismatch(f"The model answer did not match the answer schema ({problem}).")
+    assert isinstance(data, dict)
+    status, answer = data["status"], data["answer"]
+    citations, uncertainty = data["citations"], data["uncertainty"]
     return RawAnswer(
         answer=answer.strip(),
         citations=tuple(citations) if status == "answered" else (),
@@ -299,6 +340,44 @@ def _raw_from_payload(data: object, provider: str, model: str) -> RawAnswer:
         model=model,
         status=status,
     )
+
+
+def _answer_with_retry(answerer, packet: ClaimPacket, question: str, read_usage) -> RawAnswer:
+    """Call the model; on a schema mismatch, retry once with the specific problem fed back.
+
+    Only shape failures are retried: a refusal, a guardrail block, a cut-off answer or a
+    network error goes straight to the fallback. Tokens from every call are summed, because
+    every call is billed.
+    """
+
+    correction: str | None = None
+    spent: TokenUsage | None = None
+    for attempt in range(1 + MAX_SCHEMA_RETRIES):
+        try:
+            response = answerer._call(packet, question, correction)
+        except AnswererUnavailable as exc:
+            exc.usage = spent
+            raise
+        usage = read_usage(response)
+        spent = usage if spent is None else spent + usage
+        try:
+            raw = answerer._parse(response)
+        except SchemaMismatch as exc:
+            if attempt < MAX_SCHEMA_RETRIES:
+                correction = _problem_of(exc)
+                continue
+            exc.usage = spent
+            raise
+        except AnswererUnavailable as exc:
+            exc.usage = spent
+            raise
+        return replace(raw, usage=spent)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _problem_of(exc: SchemaMismatch) -> str:
+    match = re.search(r"\((.+)\)\.?$", str(exc))
+    return match.group(1) if match else "the reply did not match the answer schema"
 
 
 ANSWER_TOOL_NAME = "record_answer"
@@ -352,11 +431,14 @@ class BedrockAnswerer:
         return self._client
 
     def answer(self, packet: ClaimPacket, question: str) -> RawAnswer:
+        return _answer_with_retry(self, packet, question, bedrock_usage)
+
+    def _call(self, packet: ClaimPacket, question: str, correction: str | None) -> dict:
         from botocore.exceptions import BotoCoreError, ClientError
 
         client = self._get_client()
         try:
-            response = client.converse(**bedrock_request(self.model, packet, question))
+            return client.converse(**bedrock_request(self.model, packet, question, correction))
         except ClientError as exc:
             # Only the error code is surfaced: AWS messages can echo request details.
             code = exc.response.get("Error", {}).get("Code", "an error")
@@ -367,13 +449,6 @@ class BedrockAnswerer:
             raise AnswererUnavailable(
                 f"Bedrock could not be reached ({type(exc).__name__}).", REASON_NO_RESPONSE
             ) from exc
-        usage = bedrock_usage(response)
-        try:
-            raw = self._parse(response)
-        except AnswererUnavailable as exc:
-            exc.usage = usage
-            raise
-        return replace(raw, usage=usage)
 
     def _parse(self, response: dict) -> RawAnswer:
         stop_reason = response.get("stopReason")
@@ -389,11 +464,11 @@ class BedrockAnswerer:
         text = "".join(block.get("text", "") for block in blocks)
         match = re.search(r"\{.*\}", text, re.DOTALL)
         if not match:
-            raise AnswererUnavailable("The model answer was not valid JSON.")
+            raise SchemaMismatch("The model answer was not valid JSON (no JSON object found).")
         try:
             data = json.loads(match.group(0))
         except json.JSONDecodeError as exc:
-            raise AnswererUnavailable("The model answer was not valid JSON.") from exc
+            raise SchemaMismatch("The model answer was not valid JSON (it did not parse).") from exc
         return _raw_from_payload(data, "bedrock", self.model)
 
 
@@ -422,12 +497,15 @@ class ClaudeAnswerer:
         return self._client
 
     def answer(self, packet: ClaimPacket, question: str) -> RawAnswer:
+        return _answer_with_retry(self, packet, question, claude_usage)
+
+    def _call(self, packet: ClaimPacket, question: str, correction: str | None):
         import anthropic
 
         client = self._get_client()
         try:
-            response = client.beta.messages.create(
-                **claude_request(self.model, packet, question),
+            return client.beta.messages.create(
+                **claude_request(self.model, packet, question, correction),
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
             )
@@ -444,13 +522,6 @@ class ClaudeAnswerer:
             raise AnswererUnavailable(
                 "The model API could not be reached.", REASON_NO_RESPONSE
             ) from exc
-        usage = claude_usage(response)
-        try:
-            raw = self._parse(response)
-        except AnswererUnavailable as exc:
-            exc.usage = usage
-            raise
-        return replace(raw, usage=usage)
 
     def _parse(self, response) -> RawAnswer:
         if response.stop_reason == "refusal":
@@ -461,7 +532,7 @@ class ClaudeAnswerer:
         try:
             data = json.loads(text)
         except json.JSONDecodeError as exc:
-            raise AnswererUnavailable("The model answer was not valid JSON.") from exc
+            raise SchemaMismatch("The model answer was not valid JSON (it did not parse).") from exc
         return _raw_from_payload(data, "anthropic", getattr(response, "model", self.model))
 
 

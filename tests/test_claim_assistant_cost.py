@@ -145,3 +145,63 @@ def test_asking_on_the_claim_page_records_the_signed_in_user(app, client):
     )
     assert response.status_code == 200
     assert set(app.state.claim_assistant.ledger.summary()["by_actor"]) == {"eli.brooks"}
+
+
+# --- bounded retry on a schema mismatch ---------------------------------------------------
+
+
+class _Sequence:
+    """A fake bedrock-runtime client that replies from a script, one reply per call."""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.sent: list[dict] = []
+
+    def converse(self, **kwargs):
+        self.sent.append(kwargs)
+        return self.responses[min(len(self.sent), len(self.responses)) - 1]
+
+
+def _tool_reply(payload):
+    response = _converse_response([{"toolUse": {"name": "record_answer", "input": payload}}])
+    response["usage"] = _USAGE
+    return response
+
+
+_BAD = {"status": "maybe", "answer": "Fabricated detail 7731.", "citations": [], "uncertainty": ""}
+
+
+def _ask_with(app, client):
+    answerer = _bedrock()
+    answerer._client = client
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer)
+    return assistant.ask("JVM-CL-260014", "When did the wind begin?")
+
+
+def test_a_schema_miss_is_retried_once_with_the_specific_problem(app):
+    client = _Sequence(_tool_reply(_BAD), _tool_reply(_ANSWER))
+    answer = _ask_with(app, client)
+    assert answer.provider == "bedrock"
+    assert answer.usage.calls == 2  # both calls were billed
+    first, second = (sent["messages"][0]["content"] for sent in client.sent)
+    assert second[:3] == first  # same cached prefix and question
+    assert "status must be answered or not_in_record" in second[3]["text"]
+    # The correction names the problem in our words; it never echoes the model's reply.
+    assert "7731" not in second[3]["text"]
+
+
+def test_retries_are_bounded_then_the_answer_falls_back(app):
+    client = _Sequence(_tool_reply(_BAD), _tool_reply(_BAD), _tool_reply(_ANSWER))
+    answer = _ask_with(app, client)
+    assert len(client.sent) == 2
+    assert answer.provider == "local-rules"
+    assert answer.ai_not_used_reason == "the AI service did not return a usable answer"
+    assert answer.usage.calls == 2
+
+
+def test_refusals_and_cut_offs_are_not_retried(app):
+    for stop_reason in ("guardrail_intervened", "max_tokens"):
+        client = _Sequence(_converse_response([], stop_reason=stop_reason))
+        answer = _ask_with(app, client)
+        assert len(client.sent) == 1
+        assert answer.provider == "local-rules"
