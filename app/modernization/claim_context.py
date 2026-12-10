@@ -62,6 +62,14 @@ class ClaimPacket:
     coverage: CoverageView | None
     policy_document_id: str | None
     sent_fields: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    redactor: Redactor | None = field(default=None, repr=False, compare=False)
+
+    def clean_question(self, question: str) -> str:
+        """Apply the packet's redaction to a typed question before any answerer sees it."""
+
+        if self.redactor is None:
+            return question
+        return self.redactor(question)
 
     @property
     def source_ids(self) -> frozenset[str]:
@@ -210,6 +218,7 @@ def build_claim_packet(repositories: Repositories, claim_number: str) -> ClaimPa
         caveats=tuple(dict.fromkeys(caveats)),
         coverage=view,
         policy_document_id=document.doc_id if document else None,
+        redactor=redact,
         sent_fields={
             "claim": CLAIM_FIELDS,
             "coverage": ("frozen snapshot via app.legacy.coverage",),

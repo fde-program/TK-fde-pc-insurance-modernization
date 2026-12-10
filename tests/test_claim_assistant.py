@@ -386,3 +386,81 @@ def test_bedrock_without_any_region_reports_it(monkeypatch, tmp_path):
     monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "no-config"))
     with pytest.raises(AnswererUnavailable, match="NoRegionError"):
         BedrockAnswerer()._get_client()
+
+
+# W1-02: names, addresses and legacy refs typed into the question never reach a model.
+
+
+def _claim_personal_details(database_path, claim_number) -> tuple[str, str, str]:
+    with sqlite3.connect(database_path) as connection:
+        return connection.execute(
+            """
+            SELECT p.holder_name, p.property_address, c.legacy_case_ref
+            FROM claims c JOIN policies p ON p.id = c.policy_id WHERE c.claim_number = ?
+            """,
+            (claim_number,),
+        ).fetchone()
+
+
+@pytest.mark.parametrize("claim_number", SEEDED_CLAIMS)
+def test_typed_question_is_redacted_before_any_answerer_sees_it(app, claim_number):
+    name, address, legacy_ref = _claim_personal_details(
+        app.state.settings.database_path, claim_number
+    )
+    question = f"Did {name} at {address} report damage under AS400-123456 or {legacy_ref}?"
+    model = RecordingAnswerer(_raw())
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=model)
+    result = assistant.ask(claim_number, question)
+    _, sent_question = model.calls[0]
+    for value in (name, *name.replace(",", " ").split(), address, "AS400-123456"):
+        assert value.lower() not in sent_question.lower(), value
+    assert "[policyholder]" in sent_question and "[property address]" in sent_question
+    assert result.question_redacted is True
+    assert result.question == " ".join(question.split())  # shown back to the user only
+
+
+def test_question_without_personal_details_is_sent_unchanged(app):
+    model = RecordingAnswerer(_raw())
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=model)
+    result = assistant.ask("JVM-CL-260014", "How much is the estimate?")
+    assert model.calls[0][1] == "How much is the estimate?"
+    assert result.question_redacted is False
+
+
+def test_bedrock_request_never_carries_a_typed_name(app):
+    name, address, _ = _claim_personal_details(app.state.settings.database_path, "JVM-CL-260014")
+    answerer = _bedrock(
+        _converse_response([{"toolUse": {"name": "record_answer", "input": _ANSWER}}])
+    )
+    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer)
+    assistant.ask("JVM-CL-260014", f"When did {name} first notice damage at {address}?")
+    sent = str(answerer._client.kwargs)
+    assert name not in sent and address not in sent
+
+
+def test_local_fallback_also_gets_the_redacted_question(app):
+    name, _, _ = _claim_personal_details(app.state.settings.database_path, "JVM-CL-260014")
+    local = RecordingAnswerer(_raw())
+    assistant = ClaimAssistant(app.state.repositories, mode="local", local=local)
+    result = assistant.ask("JVM-CL-260014", f"What did {name} say happened?")
+    assert name not in local.calls[0][1]
+    assert result.question_redacted is True
+
+
+def test_ask_route_tells_the_user_when_details_were_removed(app, client):
+    name, _, _ = _claim_personal_details(app.state.settings.database_path, "JVM-CL-260014")
+    model = RecordingAnswerer(_raw())
+    app.state.claim_assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=model)
+    choose_role(client, "eli.brooks")
+    page = client.get("/claims/JVM-CL-260014")
+    notice = "Personal details removed from your question"
+    response = client.post(
+        "/claims/JVM-CL-260014/ask",
+        data={"question": f"What did {name} report?", "csrf": csrf_from(page)},
+    )
+    assert notice in response.text
+    clean = client.post(
+        "/claims/JVM-CL-260014/ask",
+        data={"question": "What was reported?", "csrf": csrf_from(page)},
+    )
+    assert notice not in clean.text

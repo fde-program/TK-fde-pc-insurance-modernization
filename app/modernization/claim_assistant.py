@@ -107,6 +107,7 @@ class ClaimAnswer:
     fallback_reason: str | None = None
     declined_decision: bool = False
     dropped_citations: tuple[str, ...] = field(default_factory=tuple)
+    question_redacted: bool = False
 
     @property
     def grounded(self) -> bool:
@@ -524,19 +525,30 @@ class ClaimAssistant:
                 model="decision-guard",
                 declined_decision=True,
             )
+        # Names, addresses and legacy refs typed into the question are removed the same way
+        # as in the packet; answerers only ever see the cleaned question.
+        safe_question = packet.clean_question(question)
         primary, fallback_reason = self._primary()
         raw: RawAnswer | None = None
         if primary is not None:
             try:
-                raw = primary.answer(packet, question)
+                raw = primary.answer(packet, safe_question)
             except AnswererUnavailable as exc:
                 fallback_reason = f"{exc} Local rules answered instead."
         if raw is None:
-            raw = self.local.answer(packet, question)
-        return self._finalise(packet, question, raw, fallback_reason)
+            raw = self.local.answer(packet, safe_question)
+        return self._finalise(
+            packet, question, raw, fallback_reason, question_redacted=safe_question != question
+        )
 
     def _finalise(
-        self, packet: ClaimPacket, question: str, raw: RawAnswer, fallback_reason: str | None
+        self,
+        packet: ClaimPacket,
+        question: str,
+        raw: RawAnswer,
+        fallback_reason: str | None,
+        *,
+        question_redacted: bool = False,
     ) -> ClaimAnswer:
         citations: list[Citation] = []
         dropped: list[str] = []
@@ -558,4 +570,5 @@ class ClaimAssistant:
             model=raw.model,
             fallback_reason=fallback_reason,
             dropped_citations=tuple(dropped),
+            question_redacted=question_redacted,
         )
