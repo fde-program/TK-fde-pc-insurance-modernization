@@ -167,36 +167,6 @@ def create_claim(
 @router.get("/claims/{claim_number}", response_class=HTMLResponse)
 def claim_detail(request: Request, claim_number: str):
     require_permission(request, Permission.VIEW_CLAIM)
-    return _render_claim(request, claim_number)
-
-
-@router.post("/claims/{claim_number}/ask", response_class=HTMLResponse)
-def ask_about_claim(
-    request: Request,
-    claim_number: str,
-    question: str = Form(...),
-    csrf: str = Form(...),
-):
-    """Read-only: answers a question about the claim and changes nothing.
-
-    The question and answer are rendered once and never stored or logged.
-    """
-
-    actor = require_permission(request, Permission.VIEW_CLAIM)
-    verify_csrf(request.app.state.settings.session_secret, actor.id, csrf)
-    assistant = request.app.state.claim_assistant
-    if not assistant.enabled:
-        raise HTTPException(status_code=404, detail="The claim assistant is turned off.")
-    question = question.strip()
-    if not question:
-        return _render_claim(request, claim_number, assistant_error="Type a question first.")
-    answer = assistant.ask(claim_number, question)
-    if answer is None:
-        raise HTTPException(status_code=404, detail="Claim not found.")
-    return _render_claim(request, claim_number, assistant_answer=answer)
-
-
-def _render_claim(request: Request, claim_number: str, **extra):
     claim = request.app.state.repositories.get_claim(claim_number)
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found.")
@@ -218,9 +188,6 @@ def _render_claim(request: Request, claim_number: str, **extra):
             mirror_diverged=mirror_diverged,
             transitions=transitions,
             evidence_statuses=[EvidenceStatus.VERIFIED.value, EvidenceStatus.REJECTED.value],
-            assistant_enabled=request.app.state.claim_assistant.enabled,
-            assistant_answer=extra.get("assistant_answer"),
-            assistant_error=extra.get("assistant_error", ""),
         ),
     )
 
