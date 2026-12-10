@@ -58,7 +58,7 @@
     {% endif %}
     {% if assistant_answer.uncertainty %}<p class="assistant-uncertainty"><strong>Uncertainty:</strong> {{ assistant_answer.uncertainty }}</p>{% endif %}
     {% if assistant_answer.caveats %}<ul class="constraint-list assistant-caveats">{% for caveat in assistant_answer.caveats %}<li>{{ caveat }}</li>{% endfor %}</ul>{% endif %}
-    <p class="assistant-meta">Answered by {{ assistant_answer.provider }} / {{ assistant_answer.model }}{% if assistant_answer.fallback_reason %}. {{ assistant_answer.fallback_reason }}{% endif %}</p>
+    <p class="assistant-meta">Answered by {{ assistant_answer.provider }} / {{ assistant_answer.model }}{% if assistant_answer.prompt_version %} · prompt {{ assistant_answer.prompt_version }}{% endif %}{% if assistant_answer.fallback_reason %}. {{ assistant_answer.fallback_reason }}{% endif %}</p>
   </article>
   {% endif %}
 </section>

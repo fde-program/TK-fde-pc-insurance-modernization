@@ -59,6 +59,8 @@ def _answer_block(answer: ClaimAnswer) -> list[str]:
     if answer.uncertainty:
         lines += [f"- Uncertainty: {answer.uncertainty}"]
     meta = f"- Answered by: {answer.provider} / {answer.model}"
+    if answer.prompt_version:
+        meta += f", prompt {answer.prompt_version}"
     if answer.fallback_reason:
         meta += f" ({answer.fallback_reason})"
     lines += [meta, ""]
