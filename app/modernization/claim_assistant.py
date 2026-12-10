@@ -196,11 +196,69 @@ def _as_data(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _packet_content(packet: ClaimPacket) -> str:
+    return f"<claim_packet>\n{_as_data(packet.to_model_input())}\n</claim_packet>"
+
+
+def _question_content(question: str) -> str:
+    return f"<question>{_as_data(question)}</question>"
+
+
 def _user_content(packet: ClaimPacket, question: str) -> str:
-    return (
-        f"<claim_packet>\n{_as_data(packet.to_model_input())}\n</claim_packet>\n\n"
-        f"<question>{_as_data(question)}</question>"
-    )
+    return f"{_packet_content(packet)}\n\n{_question_content(question)}"
+
+
+# Prompt caching is a prefix match: one changed byte invalidates everything after it. The
+# request is therefore ordered from most to least stable, with a cache boundary after each
+# stable part: the system prompt (identical on every call), then this claim's packet
+# (identical for every question about the claim), then the question, which is never cached.
+# Nothing volatile (time, request ids, user ids) may be added before a boundary.
+BEDROCK_CACHE_POINT = {"cachePoint": {"type": "default"}}
+
+
+def bedrock_request(model: str, packet: ClaimPacket, question: str) -> dict:
+    """The Converse request, stable prefix first. Built in one place so tests can pin it."""
+
+    return {
+        "modelId": model,
+        "system": [{"text": SYSTEM_PROMPT}, BEDROCK_CACHE_POINT],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"text": _packet_content(packet)},
+                    BEDROCK_CACHE_POINT,
+                    {"text": _question_content(question)},
+                ],
+            }
+        ],
+        "inferenceConfig": {"maxTokens": 1000, "temperature": 0},
+        "toolConfig": {"tools": [ANSWER_TOOL], "toolChoice": {"any": {}}},
+    }
+
+
+def claude_request(model: str, packet: ClaimPacket, question: str) -> dict:
+    """The Claude API request, with the same stable-first order and cache boundaries."""
+
+    ephemeral = {"type": "ephemeral"}
+    return {
+        "model": model,
+        "max_tokens": 4000,
+        "system": [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": ephemeral}],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": _packet_content(packet), "cache_control": ephemeral},
+                    {"type": "text", "text": _question_content(question)},
+                ],
+            }
+        ],
+        "output_config": {
+            "effort": "medium",
+            "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
+        },
+    }
 
 
 def _raw_from_payload(data: object, provider: str, model: str) -> RawAnswer:
@@ -284,13 +342,7 @@ class BedrockAnswerer:
 
         client = self._get_client()
         try:
-            response = client.converse(
-                modelId=self.model,
-                system=[{"text": SYSTEM_PROMPT}],
-                messages=[{"role": "user", "content": [{"text": _user_content(packet, question)}]}],
-                inferenceConfig={"maxTokens": 1000, "temperature": 0},
-                toolConfig={"tools": [ANSWER_TOOL], "toolChoice": {"any": {}}},
-            )
+            response = client.converse(**bedrock_request(self.model, packet, question))
         except ClientError as exc:
             # Only the error code is surfaced: AWS messages can echo request details.
             code = exc.response.get("Error", {}).get("Code", "an error")
@@ -352,14 +404,7 @@ class ClaudeAnswerer:
         client = self._get_client()
         try:
             response = client.beta.messages.create(
-                model=self.model,
-                max_tokens=4000,
-                system=SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": _user_content(packet, question)}],
-                output_config={
-                    "effort": "medium",
-                    "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
-                },
+                **claude_request(self.model, packet, question),
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
             )
