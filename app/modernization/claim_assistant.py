@@ -76,14 +76,30 @@ Rules:
 - Be brief: two to five sentences in plain language. No headings.
 """
 
+ANSWER_STATUSES = ("answered", "not_in_record")
+
+# The output contract. Written before the prompt: the enum gives the model a sanctioned honest
+# miss, and every field is required so it must commit. Replies are validated against it in code.
 ANSWER_SCHEMA = {
     "type": "object",
     "properties": {
-        "answer": {"type": "string"},
-        "citations": {"type": "array", "items": {"type": "string"}},
-        "uncertainty": {"type": "string"},
+        "status": {
+            "type": "string",
+            "enum": list(ANSWER_STATUSES),
+            "description": "answered if the packet answers the question, else not_in_record.",
+        },
+        "answer": {"type": "string", "description": "Two to five plain sentences."},
+        "citations": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Ids of the packet sources that support the answer.",
+        },
+        "uncertainty": {
+            "type": "string",
+            "description": "What limits the answer, or an empty string.",
+        },
     },
-    "required": ["answer", "citations", "uncertainty"],
+    "required": ["status", "answer", "citations", "uncertainty"],
     "additionalProperties": False,
 }
 
@@ -95,6 +111,7 @@ class RawAnswer:
     uncertainty: str
     provider: str
     model: str
+    status: str = "answered"
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,10 +140,12 @@ class ClaimAnswer:
     ai_not_used_reason: str | None = None
     # The prompt template version behind a model answer; None when no model was asked.
     prompt_version: str | None = None
+    # "answered", or "not_in_record" when the record honestly does not answer the question.
+    status: str = "answered"
 
     @property
     def grounded(self) -> bool:
-        return bool(self.citations) or self.declined_decision
+        return bool(self.citations) or self.declined_decision or self.status == "not_in_record"
 
 
 class Answerer(Protocol):
@@ -185,17 +204,28 @@ def _user_content(packet: ClaimPacket, question: str) -> str:
 
 
 def _raw_from_payload(data: object, provider: str, model: str) -> RawAnswer:
+    """Validate a reply against ANSWER_SCHEMA; anything off-shape is a handled fallback."""
+
     if not isinstance(data, dict):
         raise AnswererUnavailable("The model answer was not in the expected format.")
-    citations = data.get("citations", [])
-    if not isinstance(citations, list):
-        citations = []
+    status, answer = data.get("status"), data.get("answer")
+    citations, uncertainty = data.get("citations"), data.get("uncertainty")
+    if (
+        status not in ANSWER_STATUSES
+        or not isinstance(answer, str)
+        or not answer.strip()
+        or not isinstance(citations, list)
+        or not all(isinstance(item, str) for item in citations)
+        or not isinstance(uncertainty, str)
+    ):
+        raise AnswererUnavailable("The model answer did not match the answer schema.")
     return RawAnswer(
-        answer=str(data.get("answer", "")).strip(),
-        citations=tuple(str(item) for item in citations),
-        uncertainty=str(data.get("uncertainty", "")).strip(),
+        answer=answer.strip(),
+        citations=tuple(citations) if status == "answered" else (),
+        uncertainty=uncertainty.strip(),
         provider=provider,
         model=model,
+        status=status,
     )
 
 
@@ -396,8 +426,10 @@ class LocalAnswerer:
             return self._account(claim, packet, question)
         return self._search(packet, question)
 
-    def _raw(self, answer: str, citations: list[str], uncertainty: str = "") -> RawAnswer:
-        return RawAnswer(answer, tuple(citations), uncertainty, self.provider, self.model)
+    def _raw(
+        self, answer: str, citations: list[str], uncertainty: str = "", status: str = "answered"
+    ) -> RawAnswer:
+        return RawAnswer(answer, tuple(citations), uncertainty, self.provider, self.model, status)
 
     def _coverage(self, packet: ClaimPacket) -> RawAnswer:
         coverage = packet.source("COVERAGE")
@@ -487,6 +519,7 @@ class LocalAnswerer:
                 "I could not find anything in this claim's record that answers that.",
                 [],
                 "No matching source.",
+                status="not_in_record",
             )
         best = [row for row in scored[:2] if row[1] == scored[0][1] and row[0] >= scored[0][0] - 1]
         excerpts = [f'{row[2]} ({row[3].title}): "{row[4]}"' for row in best]
@@ -650,4 +683,5 @@ class ClaimAssistant:
             question_redacted=question_redacted,
             ai_not_used_reason=ai_not_used_reason,
             prompt_version=None if ai_not_used_reason else PROMPT_VERSION,
+            status=raw.status,
         )

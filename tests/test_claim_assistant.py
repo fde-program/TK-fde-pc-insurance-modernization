@@ -260,6 +260,7 @@ def _converse_response(content: list[dict], stop_reason: str = "tool_use") -> di
 
 
 _ANSWER = {
+    "status": "answered",
     "answer": "Wind began after 14:00.",
     "citations": ["JVM-EV-260042"],
     "uncertainty": "",
@@ -301,7 +302,10 @@ def test_bedrock_request_contains_no_names_addresses_or_legacy_refs(app):
 
 
 def test_bedrock_answerer_accepts_json_text_when_no_tool_is_used(app):
-    text = 'Here it is: {"answer": "No evidence yet.", "citations": ["CLAIM"], "uncertainty": ""}'
+    text = (
+        'Here it is: {"status": "answered", "answer": "No evidence yet.", '
+        '"citations": ["CLAIM"], "uncertainty": ""}'
+    )
     answerer = _bedrock(_converse_response([{"text": text}], stop_reason="end_turn"))
     packet = build_claim_packet(app.state.repositories, "JVM-CL-260016")
     raw = answerer.answer(packet, "What evidence is on file?")
@@ -596,3 +600,63 @@ def test_model_answers_carry_the_prompt_version_and_fallbacks_do_not(app):
     local = ClaimAssistant(app.state.repositories, mode="local")
     assert local.ask("JVM-CL-260014", "When did the wind begin?").prompt_version is None
     assert local.ask("JVM-CL-260014", "Should we approve this claim?").prompt_version is None
+
+
+# Day 3: the output contract. Off-shape replies are handled fallbacks; "not_in_record" is an
+# honest miss, not an unverified answer.
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"answer": "x", "citations": [], "uncertainty": ""},  # status missing
+        {"status": "maybe", "answer": "x", "citations": [], "uncertainty": ""},  # not in enum
+        {"status": "answered", "answer": "", "citations": [], "uncertainty": ""},  # empty answer
+        {"status": "answered", "answer": "x", "citations": "CLAIM", "uncertainty": ""},
+        {"status": "answered", "answer": "x", "citations": [1], "uncertainty": ""},
+        {"status": "answered", "answer": "x", "citations": []},  # uncertainty missing
+    ],
+)
+def test_replies_that_break_the_schema_fall_back(app, payload):
+    answerer = _bedrock(
+        _converse_response([{"toolUse": {"name": "record_answer", "input": payload}}])
+    )
+    result = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer).ask(
+        "JVM-CL-260014", "When did the wind begin?"
+    )
+    assert result.provider == "local-rules"
+    assert "did not match the answer schema" in result.fallback_reason
+    assert result.ai_not_used_reason == "the AI service did not return a usable answer"
+
+
+def test_not_in_record_is_an_honest_miss_not_an_unverified_answer(app, client):
+    miss = {
+        "status": "not_in_record",
+        "answer": "This claim's record does not say who the roofer was.",
+        "citations": ["CLAIM"],
+        "uncertainty": "",
+    }
+    answerer = _bedrock(_converse_response([{"toolUse": {"name": "record_answer", "input": miss}}]))
+    app.state.claim_assistant = ClaimAssistant(
+        app.state.repositories, mode="claude", claude=answerer
+    )
+    result = app.state.claim_assistant.ask("JVM-CL-260014", "Who was the roofer?")
+    assert result.status == "not_in_record"
+    assert result.citations == ()  # a miss cites nothing
+    assert result.grounded
+    choose_role(client, "eli.brooks")
+    page = client.get("/claims/JVM-CL-260014")
+    response = client.post(
+        "/claims/JVM-CL-260014/ask",
+        data={"question": "Who was the roofer?", "csrf": csrf_from(page)},
+    )
+    assert "does not say who the roofer was" in response.text
+    assert "Treat it as unverified" not in response.text
+
+
+def test_local_rules_report_not_in_record_when_nothing_matches(app):
+    result = ClaimAssistant(app.state.repositories, mode="local").ask(
+        "JVM-CL-260016", "Which zebra painted the fence purple?"
+    )
+    assert result.status == "not_in_record"
+    assert result.citations == ()

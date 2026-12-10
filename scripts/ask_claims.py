@@ -52,6 +52,8 @@ def _answer_block(answer: ClaimAnswer) -> list[str]:
     if answer.citations:
         cited = ", ".join(f"`{c.source_id}` ({c.title})" for c in answer.citations)
         lines += [f"- Sources: {cited}"]
+    elif answer.status == "not_in_record":
+        lines += ["- Not in this claim's record: nothing cited."]
     elif not answer.declined_decision:
         lines += ["- Sources: none. Treat this answer as unverified."]
     if answer.dropped_citations:
