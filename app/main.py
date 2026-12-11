@@ -11,11 +11,13 @@ from app.config import STATIC_DIR, TEMPLATES_DIR, Settings
 from app.domain import ALLOWED_TRANSITIONS
 from app.legacy.coverage import coverage_view
 from app.legacy.fnol_v1 import FnolBridgeService
+from app.modernization.claim_assistant import ClaimAssistant
 from app.modernization.local_baseline import (
     TOOL_SPECS,
     DeterministicSummaryGateway,
     KeywordEvidenceRetriever,
 )
+from app.modernization.model_log import configure_model_log
 from app.repositories import Repositories
 from app.routes import api, api_v1, web
 from app.routes.context import page_context
@@ -64,6 +66,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.fnol_bridge = FnolBridgeService(repositories, app.state.claim_service)
     app.state.model_gateway = DeterministicSummaryGateway()
     app.state.retriever = KeywordEvidenceRetriever(repositories)
+    configure_model_log(active_settings.model_log)
+    app.state.claim_assistant = ClaimAssistant(
+        repositories,
+        mode=active_settings.assistant_mode,
+        model=active_settings.assistant_model,
+        timeout_seconds=active_settings.model_timeout_seconds,
+        max_tokens=active_settings.model_max_tokens,
+    )
     app.state.tool_specs = TOOL_SPECS
     app.state.allowed_transitions = ALLOWED_TRANSITIONS
 

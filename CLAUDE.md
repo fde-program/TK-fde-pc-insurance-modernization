@@ -1,0 +1,78 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Juniper Vale Mutual **Loss Desk**: an inherited P&C policy/claim/evidence app. Python 3.12, FastAPI, server-rendered Jinja + progressive JS, SQLite. One process, one DB file, no background worker. All data is fictional.
+
+## Project rules
+
+**Development**
+- Understand the existing architecture before changing code; follow the existing structure and conventions.
+- Write maintainable, testable Python. Add or update tests for relevant changes.
+- Do not modify unrelated functionality.
+- Run the relevant tests after code changes, then explain what changed and which tests passed.
+
+**Data security** (applies to any model/LLM feature)
+- Never send policyholder names, property addresses, or `AS400-*` references to an LLM.
+- Build model inputs from an explicit allowlist of fields.
+- Do not log prompts, model outputs, names, or sensitive claim data.
+
+**Claims safety** (applies to any AI/assistant feature)
+- The assistant demo is read-only: it never approves or denies claims and never changes claim state.
+- Every factual answer must cite evidence.
+- Represent unmigrated coverage limits as unknown.
+- Never replace historical (frozen snapshot) coverage with current policy values.
+
+## Commands
+
+Uses `uv` (no Docker/Node/cloud/model credentials needed).
+
+```bash
+uv sync --locked --group dev
+uv run python -m scripts.reset_db          # recreate + reseed .local/loss-desk.db
+uv run python run.py                       # http://127.0.0.1:8765/welcome (pick a role)
+curl -s http://127.0.0.1:8765/api/health
+
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest                              # all tests
+uv run pytest tests/test_fnol_v1.py        # one file
+uv run pytest tests/test_outbox.py -k name # one test
+uv run python -m scripts.check_docs        # required docs exist + local md links resolve
+uv run python -m scripts.ask_claims --mode local   # claim-assistant demo transcript, no network
+uv run python -m scripts.eval_claims               # claim-assistant regression set (local rules; --mode bedrock --repeat 2 for the model)
+uv run python -m scripts.show_config               # what the app will use after reading .env (key hidden)
+```
+
+Operational pressure reproductions (details in `docs/operations.md`):
+
+```bash
+uv run python -m scripts.pressure surge
+uv run python -m scripts.mirror_import fixtures/polaris/extract_0043.psv
+uv run python -m scripts.dispatch_outbox --crash-after 1
+uv run python -m scripts.dispatch_outbox
+```
+
+Config comes from env vars in `app/config.py`; `Settings.from_env()` first loads a git-ignored `.env` (template: committed `.env.example`; shell values win) (`LOSS_DESK_DB`, `LOSS_DESK_SEED`, `LOSS_DESK_BRIDGE_KEY`, `LOSS_DESK_OUTBOX_LEDGER`, `LOSS_DESK_ASSISTANT` = `auto`/`bedrock`/`local`/`off`, `LOSS_DESK_MODEL`, `LOSS_DESK_MODEL_LOG` = `off`/`on`/`verbose` (developer log of each Bedrock call to stderr: HTTP status, error code, latency, tokens; never content or AWS error message text; `app/modernization/model_log.py`), `LOSS_DESK_MODEL_TIMEOUT` (seconds, default 30), `LOSS_DESK_MODEL_MAX_TOKENS` (answer room, default 1000), optional `LOSS_DESK_BEDROCK_GUARDRAIL_ID`/`_VERSION` for Amazon Bedrock Guardrails, ...). `LOSS_DESK_ASSISTANT=bedrock` without credentials or region fails at boot (`auto` falls back instead). The `Settings` dataclass default for the assistant is `local`, so tests never call a model. Tests build an isolated app via `create_app(Settings(database_path=tmp_path/...))` in `tests/conftest.py`; use its `client`, `choose_role(client, actor_id)` and `csrf_from(response)` helpers for mutation tests.
+
+Ruff: line length 100, rules `E,F,I,B,UP,S` (bandit; `S101` ignored).
+
+## Architecture
+
+Dependency direction: `run.py -> app.main (create_app) -> routes -> auth/domain + services -> repositories -> app/db.py transaction helper -> SQLite`. Templates only consume route-provided view models; they never touch the DB or own authorization. Services/adapters are wired onto `app.state` in `app/main.py`.
+
+- **Authorization**: `app/domain.py` holds roles, permissions, statuses and `ALLOWED_TRANSITIONS`; `app/auth.py` is the decisive server check (actor cookie + HMAC CSRF bound to actor). Hidden UI controls are not the boundary — `tests/test_security.py` calls forbidden endpoints directly. Mutations are form endpoints in `app/routes/web.py`; the JSON API (`app/routes/api.py`) is read-only.
+- **Mutations**: every claim/evidence write goes through `app/services/` inside one transaction that also appends `claim_events` and `audit_log` (`services/common.record_audit`). Evidence is append-only; decided claims are immutable; audit log is append-only.
+- **Claims**: creation freezes the *current* `policies.coverage_json` into `claims.coverage_snapshot_json` when first notice is recorded (not as of the loss date; see `docs/week-1/assessment.md`) — later policy changes never alter existing claims. Two verified evidence records are required before decision review; only adjusters change state/decide. An approval checks the settlement against the frozen snapshot and enqueues a `payment-instruction/v1` outbox row in the same transaction (`services/outbox.py`); `scripts/dispatch_outbox.py` dispatches at-least-once to `.local/outbox-dispatch.log` (consumers dedupe on `instructionId`).
+- **Legacy (`app/legacy/`)** — executable constraints, each with tests:
+  - `coverage.py` is the **only** reader of coverage JSON. Snapshots come in two permanent generations: gen-1 (`schemaVersion: 1`, cents, mainframe codes, `lim: 0` = unmigrated-limit sentinel → must be shown as unknown) and gen-2 (`schema_version: 2`, flat dollars). Never "upgrade" old snapshots with current policy values.
+  - `polaris.py`: policies are a read-only mirror fed by sequenced pipe-delimited extracts (`fixtures/polaris/*.psv`). Stale/gapped files rejected whole, malformed rows quarantined, re-applying a file is an idempotent no-op.
+  - `fnol_v1.py` + `routes/api_v1.py`: frozen 2019 partner contract at `POST /api/v1/fnol` (`X-Bridge-Key`, MMDDYYYY dates, cause codes, pinned acks, `submissionId` dedupe, audited payload-drift conflicts). Do not change the wire format.
+  - `AS400-*` legacy case refs stay visible (`AS400-000000` = pre-migration unknown); migrated evidence may have an empty sha256 because the checksum backfill is paused (`backfill_jobs`).
+- **Modernization seams (`app/modernization/`)**: `contracts.py` defines `ModelGateway`, `EvidenceRetriever`, `ToolSpec`, `WorkflowCheckpointStore` protocols; `local_baseline.py` has deterministic stand-ins (extractive summary gateway, keyword retriever, read-only tool specs). Seams may read repositories but must never record claim decisions. Not built yet: semantic retrieval/eval (cases in `training/evaluation/rag_cases.json`), agents, orchestration.
+- **Claim assistant (Week 1, ADR 0006)**: `claim_assistant.py` answers one question about one claim, read-only, via `POST /claims/<n>/ask`. Model input is built **only** by `claim_context.build_claim_packet` (field allowlist + redaction of holder name, address, `AS400-*` refs, email addresses and phone numbers); typed questions are redacted the same way via `ClaimPacket.clean_question` and the page says when something was removed. Add fields there deliberately and extend `tests/test_claim_assistant.py`. Week 1 tickets live in `docs/tickets/`. Policy wording comes from `policy_documents.document_for_loss` (version in force on the loss date, wording sections only, never the declarations page). The default model is Amazon Nova Lite on Bedrock (`BedrockAnswerer`, Converse API, forced `record_answer` tool, credentials and region only from env: `AWS_BEARER_TOKEN_BEDROCK`, `AWS_REGION`); Bedrock is the only model provider (the Claude API path was removed); citations not in the packet are dropped; decision-seeking questions are declined before any model call, and a model answer that advises a decision (`DECISION_ADVICE_RE`) is never shown; a reply of unexpected shape is a handled schema miss, never an exception; any failure falls back to `LocalAnswerer`, and the page then says plainly that the AI model was not used (`ClaimAnswer.ai_not_used_reason`, W1-03). Day 4 (`docs/week-1/cost-and-guardrails.md`): requests are ordered stable-first with cache boundaries after the system prompt and the packet (never put volatile values before them); a schema miss gets exactly one corrected retry; an amount not in the packet is never shown (`unsupported_figures`); token counts only go to `UsageLedger` (`GET /api/assistant/usage`); optional Bedrock Guardrails via env. Prompt texts live only in `app/modernization/prompts.py` (`PROMPT_VERSION`). Transport: botocore retries are off; `BedrockAnswerer._call` retries once, only on 429/5xx, with jittered backoff (`retry_delay`); timeouts are not retried; a request whose estimated input plus `maxTokens` exceeds `MODEL_TOKEN_BUDGET` is never sent. Tests pass `sleep=` so no retry waits for real. Never log questions, packets or answers.
+- **Seed**: `app/seed.py` is a deterministic mixed-generation seed (e.g. `JVM-HO-20481`; pre-migration claims `JVM-CL-250871`, `JVM-CL-250902`). Tests rely on its exact content.
+- **Security headers/CSP** are set in `app/main.py` (same-origin only, no inline scripts/styles); keep JS/CSS in `app/static/`. Jinja autoescape stays on; user content is untrusted.
+- **Handoff**: `handoff/*.json` are validated against `engineering-evidence-v1.schema.json` by `tests/test_handoff.py`.
+
+Key decisions are recorded in `docs/adr/` (modular monolith, human authority, Polaris mirror, FNOL v1 compatibility, transactional outbox). `docs/repository-map.md` has a "start here by task" table. If you add docs, keep links valid for `scripts.check_docs`.
