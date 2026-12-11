@@ -19,6 +19,7 @@ from pathlib import Path
 from app.config import PROJECT_ROOT, Settings
 from app.modernization.claim_assistant import MODES, ClaimAnswer, ClaimAssistant
 from app.modernization.claim_context import build_claim_packet
+from app.modernization.model_log import configure_model_log
 from app.repositories import Repositories
 from app.seed import seed_database
 
@@ -129,6 +130,7 @@ def main() -> None:
             seed_database(database_path)
         repositories = Repositories(database_path)
         env_settings = Settings.from_env()
+        configure_model_log(env_settings.model_log)
         assistant = ClaimAssistant(
             repositories,
             mode=args.mode,

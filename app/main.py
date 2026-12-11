@@ -17,6 +17,7 @@ from app.modernization.local_baseline import (
     DeterministicSummaryGateway,
     KeywordEvidenceRetriever,
 )
+from app.modernization.model_log import configure_model_log
 from app.repositories import Repositories
 from app.routes import api, api_v1, web
 from app.routes.context import page_context
@@ -65,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.fnol_bridge = FnolBridgeService(repositories, app.state.claim_service)
     app.state.model_gateway = DeterministicSummaryGateway()
     app.state.retriever = KeywordEvidenceRetriever(repositories)
+    configure_model_log(active_settings.model_log)
     app.state.claim_assistant = ClaimAssistant(
         repositories,
         mode=active_settings.assistant_mode,

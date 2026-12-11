@@ -8,6 +8,7 @@ Run it before a demo to confirm whether the claim assistant will call Amazon Bed
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from app.config import ENV_FILE, Settings, load_env_file
 from app.modernization.claim_assistant import (
@@ -25,8 +26,8 @@ def _is_present(name: str) -> bool:
     return bool(os.environ.get(name, "").strip())
 
 
-def describe() -> list[str]:
-    loaded = load_env_file(ENV_FILE)
+def describe(env_file: Path | None = ENV_FILE) -> list[str]:
+    loaded = load_env_file(env_file)
     settings = Settings.from_env(env_file=None)
     has_aws = _credentials_configured()
     mode = settings.assistant_mode
@@ -50,7 +51,7 @@ def describe() -> list[str]:
     )
     app_url = f"http://{settings.host}:{settings.port}/welcome"
     env_note = f"{ENV_FILE.name} found, {len(loaded)} value(s) loaded"
-    if not ENV_FILE.is_file():
+    if env_file is None or not env_file.is_file():
         env_note = f"no {ENV_FILE.name} (copy .env.example to .env)"
     return [
         f"settings file:      {env_note}",
@@ -61,6 +62,7 @@ def describe() -> list[str]:
         f"AWS region:         {region}",
         "Bedrock API key:    " + ("set (hidden)" if key_present else "not set"),
         f"guardrail:          {guardrail_note}",
+        f"model call log:     {settings.model_log}  (LOSS_DESK_MODEL_LOG: off / on / verbose)",
         f"=> {verdict}",
     ]
 

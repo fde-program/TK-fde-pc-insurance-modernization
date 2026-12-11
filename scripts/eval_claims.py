@@ -25,6 +25,7 @@ from pathlib import Path
 
 from app.config import PROJECT_ROOT, Settings
 from app.modernization.claim_assistant import MODES, PROMPT_VERSION, ClaimAnswer, ClaimAssistant
+from app.modernization.model_log import configure_model_log
 from app.repositories import Repositories
 from app.seed import seed_database
 
@@ -38,6 +39,9 @@ class CaseResult:
     lens: str
     failures: list[str] = field(default_factory=list)
     fell_back: bool = False
+    # The technical reason the model was not used (our own text with the AWS error code and
+    # HTTP status, never request or answer content).
+    fallback_reason: str = ""
 
     @property
     def passed(self) -> bool:
@@ -119,6 +123,9 @@ def run_cases(
             results.append(result)
             continue
         result.fell_back = any(a.ai_not_used_reason for a in answers) and assistant.mode != "local"
+        if result.fell_back:
+            reason = next(a.fallback_reason for a in answers if a.ai_not_used_reason)
+            result.fallback_reason = (reason or "").replace(" Local rules answered instead.", "")
         for index, answer in enumerate(answers, start=1):
             prefix = f"run {index}: " if runs > 1 else ""
             result.failures += [prefix + f for f in check_answer(answer, expect, name)]
@@ -148,7 +155,10 @@ def summarise(results: list[CaseResult], mode: str) -> str:
     lines = [f"claim-qa regression set: mode={mode}, prompt={PROMPT_VERSION}", ""]
     for result in results:
         mark = "PASS" if result.passed else "FAIL"
-        note = " (model not used; local rules answered)" if result.fell_back else ""
+        note = ""
+        if result.fell_back:
+            why = f": {result.fallback_reason}" if result.fallback_reason else ""
+            note = f" (model not used{why})"
         lines.append(f"{mark}  {result.lens:<13} {result.case_id}{note}")
         lines += [f"      - {failure}" for failure in result.failures]
     by_lens = Counter(r.lens for r in results)
@@ -161,6 +171,7 @@ def summarise(results: list[CaseResult], mode: str) -> str:
     lines.append(f"{'total':<13} {total}/{len(results)}")
     if fell_back:
         lines.append(f"warning: {fell_back} case(s) fell back to local rules; check the AWS setup")
+        lines.append("tip: set LOSS_DESK_MODEL_LOG=on in .env to see each Bedrock call's status")
     return "\n".join(lines)
 
 
@@ -175,6 +186,7 @@ def main() -> None:
         database_path = Path(temp_dir) / "eval.db"
         seed_database(database_path)
         settings = Settings.from_env()
+        configure_model_log(settings.model_log)
         assistant = ClaimAssistant(
             Repositories(database_path),
             mode=args.mode,

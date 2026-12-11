@@ -20,11 +20,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import uuid
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from typing import Protocol
 
+from app.modernization import model_log
 from app.modernization.claim_context import ClaimPacket, Source, build_claim_packet
 from app.modernization.usage import (
     TokenUsage,
@@ -394,6 +396,7 @@ def _answer_with_retry(answerer, packet: ClaimPacket, question: str, read_usage)
         except SchemaMismatch as exc:
             if attempt < MAX_SCHEMA_RETRIES:
                 correction = _problem_of(exc)
+                model_log.logger.info("reply broke the schema (%s); retrying once", correction)
                 continue
             exc.usage = spent
             raise
@@ -402,6 +405,10 @@ def _answer_with_retry(answerer, packet: ClaimPacket, question: str, read_usage)
             raise
         return replace(raw, usage=spent)
     raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _elapsed_ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
 
 
 def _problem_of(exc: SchemaMismatch) -> str:
@@ -473,20 +480,27 @@ class BedrockAnswerer:
         from botocore.exceptions import BotoCoreError, ClientError
 
         client = self._get_client()
+        started = time.monotonic()
         try:
-            return client.converse(
+            response = client.converse(
                 **bedrock_request(self.model, packet, question, correction, self.guardrail)
             )
         except ClientError as exc:
+            model_log.log_call_error(self.model, exc.response, _elapsed_ms(started))
             # Only the error code is surfaced: AWS messages can echo request details.
             code = exc.response.get("Error", {}).get("Code", "an error")
+            status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            http = f" (HTTP {status})" if status else ""
             raise AnswererUnavailable(
-                f"Bedrock returned {code}.", _bedrock_plain_reason(code)
+                f"Bedrock returned {code}{http}.", _bedrock_plain_reason(code)
             ) from exc
         except BotoCoreError as exc:
+            model_log.log_call_unreachable(self.model, exc, _elapsed_ms(started))
             raise AnswererUnavailable(
                 f"Bedrock could not be reached ({type(exc).__name__}).", REASON_NO_RESPONSE
             ) from exc
+        model_log.log_call_ok(self.model, response, _elapsed_ms(started))
+        return response
 
     def _parse(self, response: dict) -> RawAnswer:
         stop_reason = response.get("stopReason")
@@ -727,6 +741,7 @@ class ClaimAssistant:
         if packet is None:
             return None
         if DECISION_REQUEST_RE.search(question):
+            model_log.log_outcome(feature, "declined by the decision guard (no model call)")
             return ClaimAnswer(
                 claim_number=packet.claim_number,
                 question=question,
@@ -770,7 +785,19 @@ class ClaimAssistant:
                 usage = exc.usage
             self._record_usage(raw, usage, feature, actor_id, answered=raw is not None)
         if raw is None:
+            model_log.log_outcome(
+                feature,
+                "local rules answered: "
+                + (fallback_reason or f"assistant mode is {self.mode!r}, so no model call"),
+            )
             raw = self.local.answer(packet, safe_question)
+        else:
+            calls = usage.calls if usage else 1
+            model_log.log_outcome(
+                feature,
+                f"model answered: {raw.provider}/{raw.model} status={raw.status} "
+                f"citations={len(raw.citations)} calls={calls}",
+            )
         return self._finalise(
             packet,
             question,

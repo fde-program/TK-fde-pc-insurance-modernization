@@ -101,7 +101,7 @@ def test_show_config_reports_the_key_only_as_present(clean_env):
     fake_key = "test-only-not-a-real-key-123"
     clean_env.setenv("AWS_BEARER_TOKEN_BEDROCK", fake_key)
     clean_env.setenv("LOSS_DESK_ASSISTANT", "bedrock")
-    output = "\n".join(describe())
+    output = "\n".join(describe(env_file=None))  # never read the real .env in tests
     assert fake_key not in output
     assert "Bedrock API key:    set (hidden)" in output
     assert "answers come from Amazon Bedrock" in output

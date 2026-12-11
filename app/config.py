@@ -8,6 +8,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = PROJECT_ROOT / ".env"
 
 ASSISTANT_MODES = ("auto", "bedrock", "local", "off")
+MODEL_LOG_LEVELS = ("off", "on", "verbose")
 
 
 def load_env_file(path: Path | None = ENV_FILE) -> list[str]:
@@ -58,6 +59,9 @@ class Settings:
     assistant_model: str = ""
     host: str = "127.0.0.1"
     port: int = 8765
+    # Developer log of model calls to stderr: "off", "on" (HTTP status, error code, latency,
+    # tokens) or "verbose" (plus AWS error text). Never questions, packets or answers.
+    model_log: str = "off"
 
     @classmethod
     def from_env(cls, env_file: Path | None = ENV_FILE) -> Settings:
@@ -68,6 +72,11 @@ class Settings:
         if mode not in ASSISTANT_MODES:
             raise ValueError(
                 f"LOSS_DESK_ASSISTANT={mode!r} is not valid; use one of {ASSISTANT_MODES}."
+            )
+        model_log = os.getenv("LOSS_DESK_MODEL_LOG", "off").strip().lower() or "off"
+        if model_log not in MODEL_LOG_LEVELS:
+            raise ValueError(
+                f"LOSS_DESK_MODEL_LOG={model_log!r} is not valid; use one of {MODEL_LOG_LEVELS}."
             )
         database_path = Path(
             os.getenv("LOSS_DESK_DB", str(PROJECT_ROOT / ".local" / "loss-desk.db"))
@@ -88,6 +97,7 @@ class Settings:
             assistant_model=os.getenv("LOSS_DESK_MODEL", "").strip(),
             host=os.getenv("LOSS_DESK_HOST", "127.0.0.1"),
             port=int(os.getenv("LOSS_DESK_PORT", "8765")),
+            model_log=model_log,
         )
 
 
