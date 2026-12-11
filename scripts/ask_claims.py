@@ -1,9 +1,9 @@
 """Run the Week 1 claim-assistant demo and write a Markdown transcript.
 
 Usage:
-    uv run python -m scripts.ask_claims                 # Claude if credentials exist, else local
+    uv run python -m scripts.ask_claims                 # Bedrock if credentials exist, else local
     uv run python -m scripts.ask_claims --mode local    # no network
-    uv run python -m scripts.ask_claims --mode claude --out docs/week-1/demo-transcript-claude.md
+    uv run python -m scripts.ask_claims --mode bedrock --out docs/week-1/demo-transcript-nova.md
 
 By default it asks questions against a freshly seeded temporary database, so the transcript is
 reproducible and never reflects ad-hoc local edits. Nothing is written to the app database.
@@ -95,7 +95,7 @@ def build_transcript(repositories: Repositories, assistant: ClaimAssistant) -> s
     out += [
         "## What the model is sent",
         "",
-        f"This is the complete packet for `{PACKET_EXAMPLE_CLAIM}` that would be sent to Claude "
+        f"This is the complete packet for `{PACKET_EXAMPLE_CLAIM}` that would be sent to the model "
         "with the question. No other claim data is sent.",
         "",
         "```json",
@@ -132,7 +132,6 @@ def main() -> None:
         assistant = ClaimAssistant(
             repositories,
             mode=args.mode,
-            provider=env_settings.assistant_provider,
             model=env_settings.assistant_model,
         )
         transcript = build_transcript(repositories, assistant)

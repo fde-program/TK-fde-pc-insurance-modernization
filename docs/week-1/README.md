@@ -27,21 +27,31 @@ The demo runs on **Amazon Bedrock with Amazon Nova Lite** (`us.amazon.nova-lite-
 
 ### Where to put the Bedrock key
 
-Set these as environment variables in the PowerShell window that starts the app or the CLI. They are read from the environment only: never put the key in a file in this repository.
+Put them in a `.env` file at the project root. Copy the committed template first:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Then fill in `.env`. It is git-ignored, so the key never reaches the repository; `.env.example` holds names only and is the file that is committed. Values set in the shell still win over `.env`. Check what the app will use, with the key hidden:
+
+```powershell
+uv run python -m scripts.show_config
+```
 
 | Variable | Value | Required |
 | --- | --- | --- |
 | `AWS_BEARER_TOKEN_BEDROCK` | Your Bedrock API key. `AWS_PROFILE` or access keys also work | Yes |
-| `AWS_REGION` | The region the key and model access are in, for example `us-east-1` | Yes |
+| `AWS_REGION` | The region the key and model access are in, for example `us-west-2` | Yes |
 | `LOSS_DESK_MODEL` | Another Bedrock model or inference-profile id | No, default `us.amazon.nova-lite-v1:0` |
-| `LOSS_DESK_MODEL_PROVIDER` | `bedrock` (default) or `anthropic` for the Claude API | No |
-| `LOSS_DESK_ASSISTANT` | `auto` (default), `claude` (always call the model), `local` or `off` | No |
+| `LOSS_DESK_ASSISTANT` | `auto` (default: Bedrock if credentials are set), `bedrock` (always call the model), `local` (no model) or `off` | No |
+| `LOSS_DESK_BEDROCK_GUARDRAIL_ID` / `_VERSION` | An Amazon Bedrock guardrail to screen every call | No |
+
+The full list, with comments, is in [`.env.example`](../../.env.example).
 
 ```powershell
-$env:AWS_BEARER_TOKEN_BEDROCK = "<your Bedrock API key>"
-$env:AWS_REGION = "us-east-1"
 uv run python run.py
-uv run python -m scripts.ask_claims --mode claude --out docs/week-1/demo-transcript-nova.md
+uv run python -m scripts.ask_claims --mode bedrock --out docs/week-1/demo-transcript-nova.md
 ```
 
 The answer footer shows `bedrock / us.amazon.nova-lite-v1:0` when Nova answered. If it shows `local-rules`, the reason is printed beside it (no credentials, an AWS error code, a missing region).

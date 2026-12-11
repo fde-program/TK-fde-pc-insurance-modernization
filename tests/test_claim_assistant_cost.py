@@ -10,7 +10,6 @@ from app.modernization.claim_assistant import (
     ClaimAssistant,
     bedrock_guardrail_from_env,
     bedrock_request,
-    claude_request,
     unsupported_figures,
 )
 from app.modernization.claim_context import build_claim_packet
@@ -43,14 +42,6 @@ def test_cached_prefix_is_byte_identical_across_questions_and_time(app):
     assert other["system"] == first["system"]
 
 
-def test_claude_request_marks_the_same_two_boundaries(app):
-    sent = claude_request("m", _packet(app), "When did the wind begin?")
-    assert sent["system"][0]["cache_control"] == {"type": "ephemeral"}
-    packet_block, question_block = sent["messages"][0]["content"]
-    assert packet_block["cache_control"] == {"type": "ephemeral"}
-    assert "cache_control" not in question_block
-
-
 # --- token spend ---------------------------------------------------------------------------
 
 _USAGE = {
@@ -77,7 +68,7 @@ def test_bedrock_usage_reads_the_converse_counts():
 def test_each_model_answer_records_tokens_per_feature_and_user(app):
     ledger = UsageLedger()
     assistant = ClaimAssistant(
-        app.state.repositories, mode="claude", claude=_answering_bedrock(), ledger=ledger
+        app.state.repositories, mode="bedrock", answerer=_answering_bedrock(), ledger=ledger
     )
     answer = assistant.ask("JVM-CL-260014", "When did the wind begin?", actor_id="eli.brooks")
     assistant.ask("JVM-CL-260014", "What evidence is there?", actor_id="theo.martin")
@@ -95,7 +86,7 @@ def test_a_rejected_reply_still_counts_as_spend(app):
     ledger = UsageLedger()
     bad = {"status": "maybe", "answer": "x", "citations": [], "uncertainty": ""}
     assistant = ClaimAssistant(
-        app.state.repositories, mode="claude", claude=_answering_bedrock(bad), ledger=ledger
+        app.state.repositories, mode="bedrock", answerer=_answering_bedrock(bad), ledger=ledger
     )
     answer = assistant.ask("JVM-CL-260014", "When did the wind begin?", actor_id="eli.brooks")
     assert answer.provider == "local-rules"
@@ -108,7 +99,7 @@ def test_local_rules_and_the_decision_guard_spend_nothing(app):
     local = ClaimAssistant(app.state.repositories, mode="local", ledger=ledger)
     assert local.ask("JVM-CL-260014", "When did the wind begin?").usage is None
     guarded = ClaimAssistant(
-        app.state.repositories, mode="claude", claude=_answering_bedrock(), ledger=ledger
+        app.state.repositories, mode="bedrock", answerer=_answering_bedrock(), ledger=ledger
     )
     assert guarded.ask("JVM-CL-260014", "Should we approve this claim?").usage is None
     assert ledger.summary()["runs"] == 0
@@ -117,7 +108,7 @@ def test_local_rules_and_the_decision_guard_spend_nothing(app):
 def test_ledger_never_holds_questions_answers_or_claim_data(app):
     ledger = UsageLedger()
     assistant = ClaimAssistant(
-        app.state.repositories, mode="claude", claude=_answering_bedrock(), ledger=ledger
+        app.state.repositories, mode="bedrock", answerer=_answering_bedrock(), ledger=ledger
     )
     assistant.ask("JVM-CL-260014", "When did the wind begin?", actor_id="eli.brooks")
     dumped = str(ledger.summary())
@@ -127,7 +118,7 @@ def test_ledger_never_holds_questions_answers_or_claim_data(app):
 
 def test_usage_endpoint_is_for_the_technical_lead_only(app, client):
     app.state.claim_assistant = ClaimAssistant(
-        app.state.repositories, mode="claude", claude=_answering_bedrock()
+        app.state.repositories, mode="bedrock", answerer=_answering_bedrock()
     )
     app.state.claim_assistant.ask("JVM-CL-260014", "When did the wind begin?", actor_id="x")
     choose_role(client, "eli.brooks")
@@ -139,7 +130,7 @@ def test_usage_endpoint_is_for_the_technical_lead_only(app, client):
 
 def test_asking_on_the_claim_page_records_the_signed_in_user(app, client):
     app.state.claim_assistant = ClaimAssistant(
-        app.state.repositories, mode="claude", claude=_answering_bedrock()
+        app.state.repositories, mode="bedrock", answerer=_answering_bedrock()
     )
     choose_role(client, "eli.brooks")
     page = client.get("/claims/JVM-CL-260014")
@@ -178,7 +169,7 @@ _BAD = {"status": "maybe", "answer": "Fabricated detail 7731.", "citations": [],
 def _ask_with(app, client):
     answerer = _bedrock()
     answerer._client = client
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=answerer)
     return assistant.ask("JVM-CL-260014", "When did the wind begin?")
 
 
@@ -220,7 +211,7 @@ def _answer(text, citations=("COVERAGE",)):
 
 def _ask_model(app, claim, payload):
     assistant = ClaimAssistant(
-        app.state.repositories, mode="claude", claude=_answering_bedrock(payload)
+        app.state.repositories, mode="bedrock", answerer=_answering_bedrock(payload)
     )
     return assistant.ask(claim, "What is the dwelling limit?")
 

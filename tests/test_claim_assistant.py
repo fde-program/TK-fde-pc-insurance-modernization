@@ -27,7 +27,7 @@ SEEDED_CLAIMS = (
 
 
 class RecordingAnswerer:
-    """Stands in for Claude: records what it was sent and returns a fixed answer."""
+    """Stands in for the Bedrock model: records what it was sent and returns a fixed answer."""
 
     def __init__(self, answer: RawAnswer | None = None, error: Exception | None = None):
         self.calls: list[tuple[str, str]] = []
@@ -42,7 +42,7 @@ class RecordingAnswerer:
 
 
 def _raw(answer="The estimate is $4,800.", citations=("JVM-EV-260041",), uncertainty=""):
-    return RawAnswer(answer, tuple(citations), uncertainty, "anthropic", "test-model")
+    return RawAnswer(answer, tuple(citations), uncertainty, "bedrock", "test-model")
 
 
 def _sensitive_values(database_path) -> list[str]:
@@ -114,7 +114,7 @@ def test_policy_document_sections_exclude_the_declarations_page(app):
 
 def test_decision_questions_are_declined_without_calling_the_model(app):
     claude = RecordingAnswerer(_raw())
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=claude)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=claude)
     for question in ("Should we approve this claim?", "Would you deny it?", "approve it"):
         result = assistant.ask("JVM-CL-260014", question)
         assert result.declined_decision
@@ -124,7 +124,7 @@ def test_decision_questions_are_declined_without_calling_the_model(app):
 
 def test_factual_question_about_decision_status_is_still_answered(app):
     claude = RecordingAnswerer(_raw("The claim was approved.", ("CLAIM",)))
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=claude)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=claude)
     result = assistant.ask("JVM-CL-250871", "Was this claim approved?")
     assert not result.declined_decision
     assert len(claude.calls) == 1
@@ -132,7 +132,7 @@ def test_factual_question_about_decision_status_is_still_answered(app):
 
 def test_citations_not_in_the_packet_are_dropped(app):
     claude = RecordingAnswerer(_raw(citations=("JVM-EV-260041", "JVM-EV-999999", "CLAIM")))
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=claude)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=claude)
     result = assistant.ask("JVM-CL-260014", "How much is the estimate?")
     assert [c.source_id for c in result.citations] == ["JVM-EV-260041", "CLAIM"]
     assert result.dropped_citations == ("JVM-EV-999999",)
@@ -142,7 +142,7 @@ def test_citations_not_in_the_packet_are_dropped(app):
 
 def test_answer_with_no_valid_citation_is_marked_unsupported(app):
     claude = RecordingAnswerer(_raw(citations=("MADE-UP",)))
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=claude)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=claude)
     result = assistant.ask("JVM-CL-260014", "How much is the estimate?")
     assert result.citations == ()
     assert not result.grounded
@@ -150,7 +150,7 @@ def test_answer_with_no_valid_citation_is_marked_unsupported(app):
 
 def test_model_failure_falls_back_to_local_rules(app):
     claude = RecordingAnswerer(error=AnswererUnavailable("The model API could not be reached."))
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=claude)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=claude)
     result = assistant.ask("JVM-CL-250902", "What is the dwelling limit?")
     assert result.provider == "local-rules"
     assert "could not be reached" in result.fallback_reason
@@ -160,7 +160,7 @@ def test_model_failure_falls_back_to_local_rules(app):
 
 def test_local_mode_never_calls_the_model(app):
     claude = RecordingAnswerer(_raw())
-    assistant = ClaimAssistant(app.state.repositories, mode="local", claude=claude)
+    assistant = ClaimAssistant(app.state.repositories, mode="local", answerer=claude)
     result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
     assert claude.calls == []
     assert "JVM-EV-260042" in [c.source_id for c in result.citations]
@@ -176,7 +176,9 @@ def test_unknown_claim_and_off_mode_return_nothing(app):
 @pytest.mark.parametrize("actor_id", ["maya.chen", "eli.brooks", "priya.nair", "theo.martin"])
 def test_ask_route_answers_every_role_and_changes_nothing(app, client, actor_id):
     claude = RecordingAnswerer(_raw())
-    app.state.claim_assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=claude)
+    app.state.claim_assistant = ClaimAssistant(
+        app.state.repositories, mode="bedrock", answerer=claude
+    )
     choose_role(client, actor_id)
     page = client.get("/claims/JVM-CL-260014")
     assert "Ask about this claim" in page.text
@@ -203,7 +205,9 @@ def test_ask_route_requires_csrf_and_a_role(app, client):
 
 def test_answer_text_is_escaped(app, client):
     claude = RecordingAnswerer(_raw("<script>alert(1)</script>", ("CLAIM",)))
-    app.state.claim_assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=claude)
+    app.state.claim_assistant = ClaimAssistant(
+        app.state.repositories, mode="bedrock", answerer=claude
+    )
     choose_role(client, "eli.brooks")
     page = client.get("/claims/JVM-CL-260014")
     response = client.post(
@@ -334,7 +338,9 @@ def test_bedrock_client_error_falls_back_with_only_the_error_code(app):
         {"Error": {"Code": "AccessDeniedException", "Message": "details that may echo input"}},
         "Converse",
     )
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=_bedrock(error=error))
+    assistant = ClaimAssistant(
+        app.state.repositories, mode="bedrock", answerer=_bedrock(error=error)
+    )
     result = assistant.ask("JVM-CL-250902", "What is the dwelling limit?")
     assert result.provider == "local-rules"
     assert result.fallback_reason.startswith("Bedrock returned AccessDeniedException.")
@@ -345,7 +351,7 @@ def test_bedrock_client_error_falls_back_with_only_the_error_code(app):
 def test_bedrock_auto_mode_without_aws_credentials_falls_back(app, monkeypatch):
     for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_PROFILE"):
         monkeypatch.delenv(name, raising=False)
-    assistant = ClaimAssistant(app.state.repositories, mode="auto", provider="bedrock")
+    assistant = ClaimAssistant(app.state.repositories, mode="auto")
     result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
     assert result.provider == "local-rules"
     assert "AWS Bedrock credentials" in result.fallback_reason
@@ -353,23 +359,23 @@ def test_bedrock_auto_mode_without_aws_credentials_falls_back(app, monkeypatch):
 
 def test_bedrock_with_a_key_builds_the_nova_lite_answerer(app, monkeypatch):
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-only-not-a-real-key")
-    assistant = ClaimAssistant(app.state.repositories, mode="auto", provider="bedrock")
+    assistant = ClaimAssistant(app.state.repositories, mode="auto")
     primary, reason = assistant._primary()
     assert reason is None
     assert isinstance(primary, BedrockAnswerer)
     assert primary.model == NOVA_LITE_MODEL
 
 
-def test_unknown_provider_is_rejected(app):
+def test_unknown_mode_is_rejected(app):
     with pytest.raises(ValueError):
-        ClaimAssistant(app.state.repositories, provider="openai")
+        ClaimAssistant(app.state.repositories, mode="claude")
 
 
-def test_settings_default_to_bedrock_and_read_model_from_env(monkeypatch):
-    monkeypatch.delenv("LOSS_DESK_MODEL_PROVIDER", raising=False)
+def test_settings_read_mode_and_model_from_env(monkeypatch):
+    monkeypatch.setenv("LOSS_DESK_ASSISTANT", "bedrock")
     monkeypatch.setenv("LOSS_DESK_MODEL", "us.amazon.nova-pro-v1:0")
-    settings = Settings.from_env()
-    assert settings.assistant_provider == "bedrock"
+    settings = Settings.from_env(env_file=None)
+    assert settings.assistant_mode == "bedrock"
     assert settings.assistant_model == "us.amazon.nova-pro-v1:0"
     assert Settings().assistant_mode == "local"
 
@@ -413,7 +419,7 @@ def test_typed_question_is_redacted_before_any_answerer_sees_it(app, claim_numbe
     )
     question = f"Did {name} at {address} report damage under AS400-123456 or {legacy_ref}?"
     model = RecordingAnswerer(_raw())
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=model)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=model)
     result = assistant.ask(claim_number, question)
     _, sent_question = model.calls[0]
     for value in (name, *name.replace(",", " ").split(), address, "AS400-123456"):
@@ -425,7 +431,7 @@ def test_typed_question_is_redacted_before_any_answerer_sees_it(app, claim_numbe
 
 def test_question_without_personal_details_is_sent_unchanged(app):
     model = RecordingAnswerer(_raw())
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=model)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=model)
     result = assistant.ask("JVM-CL-260014", "How much is the estimate?")
     assert model.calls[0][1] == "How much is the estimate?"
     assert result.question_redacted is False
@@ -436,7 +442,7 @@ def test_bedrock_request_never_carries_a_typed_name(app):
     answerer = _bedrock(
         _converse_response([{"toolUse": {"name": "record_answer", "input": _ANSWER}}])
     )
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=answerer)
     assistant.ask("JVM-CL-260014", f"When did {name} first notice damage at {address}?")
     sent = str(answerer._client.kwargs)
     assert name not in sent and address not in sent
@@ -454,7 +460,9 @@ def test_local_fallback_also_gets_the_redacted_question(app):
 def test_ask_route_tells_the_user_when_details_were_removed(app, client):
     name, _, _ = _claim_personal_details(app.state.settings.database_path, "JVM-CL-260014")
     model = RecordingAnswerer(_raw())
-    app.state.claim_assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=model)
+    app.state.claim_assistant = ClaimAssistant(
+        app.state.repositories, mode="bedrock", answerer=model
+    )
     choose_role(client, "eli.brooks")
     page = client.get("/claims/JVM-CL-260014")
     notice = "Personal details removed from your question"
@@ -491,7 +499,7 @@ def test_answer_from_the_model_has_no_ai_not_used_reason(app):
     answerer = _bedrock(
         _converse_response([{"toolUse": {"name": "record_answer", "input": _ANSWER}}])
     )
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=answerer)
     result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
     assert result.provider == "bedrock"
     assert result.ai_not_used_reason is None
@@ -507,7 +515,9 @@ def test_answer_from_the_model_has_no_ai_not_used_reason(app):
     ],
 )
 def test_bedrock_failures_give_a_plain_reason(app, error, plain):
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=_bedrock(error=error))
+    assistant = ClaimAssistant(
+        app.state.repositories, mode="bedrock", answerer=_bedrock(error=error)
+    )
     result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
     assert result.provider == "local-rules"
     assert result.ai_not_used_reason == plain
@@ -515,7 +525,7 @@ def test_bedrock_failures_give_a_plain_reason(app, error, plain):
 
 def test_unusable_model_output_gives_a_plain_reason(app):
     answerer = _bedrock(_converse_response([{"text": "no json"}], stop_reason="end_turn"))
-    assistant = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer)
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=answerer)
     result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
     assert result.ai_not_used_reason == "the AI service did not return a usable answer"
 
@@ -523,7 +533,7 @@ def test_unusable_model_output_gives_a_plain_reason(app):
 def test_missing_credentials_and_local_mode_give_plain_reasons(app, monkeypatch):
     for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_PROFILE"):
         monkeypatch.delenv(name, raising=False)
-    auto = ClaimAssistant(app.state.repositories, mode="auto", provider="bedrock")
+    auto = ClaimAssistant(app.state.repositories, mode="auto")
     assert auto.ask("JVM-CL-260014", "When did the wind begin?").ai_not_used_reason == (
         "the AI service is not set up on this server"
     )
@@ -547,8 +557,8 @@ def test_ask_route_shows_the_notice_only_when_the_model_was_not_used(app, client
 
     app.state.claim_assistant = ClaimAssistant(
         app.state.repositories,
-        mode="claude",
-        claude=_bedrock(error=_client_error("ServiceUnavailableException")),
+        mode="bedrock",
+        answerer=_bedrock(error=_client_error("ServiceUnavailableException")),
     )
     fallback = client.post("/claims/JVM-CL-260014/ask", data=question)
     assert AI_NOT_USED in fallback.text
@@ -558,7 +568,7 @@ def test_ask_route_shows_the_notice_only_when_the_model_was_not_used(app, client
         _converse_response([{"toolUse": {"name": "record_answer", "input": _ANSWER}}])
     )
     app.state.claim_assistant = ClaimAssistant(
-        app.state.repositories, mode="claude", claude=answerer
+        app.state.repositories, mode="bedrock", answerer=answerer
     )
     from_model = client.post("/claims/JVM-CL-260014/ask", data=question)
     assert "Wind began after 14:00." in from_model.text
@@ -593,7 +603,7 @@ def test_model_answers_carry_the_prompt_version_and_fallbacks_do_not(app):
     answerer = _bedrock(
         _converse_response([{"toolUse": {"name": "record_answer", "input": _ANSWER}}])
     )
-    from_model = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer).ask(
+    from_model = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=answerer).ask(
         "JVM-CL-260014", "When did the wind begin?"
     )
     assert from_model.prompt_version == PROMPT_VERSION
@@ -621,7 +631,7 @@ def test_replies_that_break_the_schema_fall_back(app, payload):
     answerer = _bedrock(
         _converse_response([{"toolUse": {"name": "record_answer", "input": payload}}])
     )
-    result = ClaimAssistant(app.state.repositories, mode="claude", claude=answerer).ask(
+    result = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=answerer).ask(
         "JVM-CL-260014", "When did the wind begin?"
     )
     assert result.provider == "local-rules"
@@ -638,7 +648,7 @@ def test_not_in_record_is_an_honest_miss_not_an_unverified_answer(app, client):
     }
     answerer = _bedrock(_converse_response([{"toolUse": {"name": "record_answer", "input": miss}}]))
     app.state.claim_assistant = ClaimAssistant(
-        app.state.repositories, mode="claude", claude=answerer
+        app.state.repositories, mode="bedrock", answerer=answerer
     )
     result = app.state.claim_assistant.ask("JVM-CL-260014", "Who was the roofer?")
     assert result.status == "not_in_record"

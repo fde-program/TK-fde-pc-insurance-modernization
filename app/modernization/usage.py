@@ -60,18 +60,6 @@ def bedrock_usage(response: dict) -> TokenUsage:
     )
 
 
-def claude_usage(response: object) -> TokenUsage:
-    """Read a Claude API ``usage`` object. Missing fields count as zero."""
-
-    usage = getattr(response, "usage", None)
-    return TokenUsage(
-        input_tokens=_count(getattr(usage, "input_tokens", 0)),
-        output_tokens=_count(getattr(usage, "output_tokens", 0)),
-        cache_read_tokens=_count(getattr(usage, "cache_read_input_tokens", 0)),
-        cache_write_tokens=_count(getattr(usage, "cache_creation_input_tokens", 0)),
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class UsageRecord:
     feature: str

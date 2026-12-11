@@ -32,7 +32,7 @@ The packet is the bulk of the input, and a supervisor usually asks several quest
 
 | Lever | What we did | Status |
 | --- | --- | --- |
-| **Prompt caching** | The request runs stable-first, with a cache boundary after the system prompt and another after the packet. The question comes after the last boundary. Bedrock uses `cachePoint` blocks; the Claude API path uses `cache_control`. | Done. Tests pin the order and check that the cached prefix is byte-identical across questions. |
+| **Prompt caching** | The request runs stable-first, with a cache boundary after the system prompt and another after the packet. The question comes after the last boundary. Bedrock uses `cachePoint` blocks. | Done. Tests pin the order and check that the cached prefix is byte-identical across questions. |
 | **Context compression** | The packet was already trimmed in Week 1. It is an allowlist of fields, and policy wording only covers the sections in force on the loss date, never the declarations page. There is no conversation history to compress: each question stands alone. | No change needed today. |
 | **Dynamic assembly** | Not yet. Every question gets the whole packet. Sending only the coverage source for a coverage question would save tokens, but it would give each question type a different prefix. That would break the packet cache, and a wrong guess would hide evidence. | Deferred: measure first (see below). |
 | **Cost tracking** | Every model response's input, output, cache-read and cache-write counts are recorded. Each record is tagged with the feature (`claim-qa` or `eval`), the signed-in actor id and a run id. | Done. `GET /api/assistant/usage` (technical lead only); `scripts.eval_claims` prints a token line. |
