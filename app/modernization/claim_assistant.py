@@ -8,7 +8,6 @@ Two answerers share one contract:
 
 - ``BedrockAnswerer`` calls a model on Amazon Bedrock through the Converse API (default
   Amazon Nova Lite), forcing a structured answer through a single tool.
-- ``ClaudeAnswerer`` calls Claude through the Claude API with structured JSON output.
 - ``LocalAnswerer`` is a deterministic, rule-based fallback that needs no network or key.
 
 Every answer carries the source ids it relies on. Citations are checked against the packet and
@@ -24,7 +23,6 @@ import re
 import uuid
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 from typing import Protocol
 
 from app.modernization.claim_context import ClaimPacket, Source, build_claim_packet
@@ -33,16 +31,13 @@ from app.modernization.usage import (
     UsageLedger,
     UsageRecord,
     bedrock_usage,
-    claude_usage,
 )
 from app.repositories import Repositories
 
-CLAUDE_MODEL = "claude-opus-5-5"
 NOVA_LITE_MODEL = "us.amazon.nova-lite-v1:0"
 MAX_QUESTION_LENGTH = 500
-MODES = ("auto", "claude", "local", "off")
-PROVIDERS = ("bedrock", "anthropic")
-DEFAULT_MODELS = {"bedrock": NOVA_LITE_MODEL, "anthropic": CLAUDE_MODEL}
+# auto: Bedrock when AWS credentials exist, else local rules. bedrock: always try Bedrock.
+MODES = ("auto", "bedrock", "local", "off")
 
 DECISION_REQUEST_RE = re.compile(
     r"\b(should|recommend\w*|advise|ought|would you|can we|do we|is it ok to)\b.{0,60}"
@@ -336,33 +331,6 @@ def bedrock_request(
     return request
 
 
-def claude_request(
-    model: str, packet: ClaimPacket, question: str, correction: str | None = None
-) -> dict:
-    """The Claude API request, with the same stable-first order and cache boundaries."""
-
-    ephemeral = {"type": "ephemeral"}
-    return {
-        "model": model,
-        "max_tokens": 4000,
-        "system": [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": ephemeral}],
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": _packet_content(packet), "cache_control": ephemeral},
-                    {"type": "text", "text": _question_content(question)},
-                    *({"type": "text", "text": t} for t in _correction_content(correction)),
-                ],
-            }
-        ],
-        "output_config": {
-            "effort": "medium",
-            "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
-        },
-    }
-
-
 def _schema_problem(data: object) -> str | None:
     """Name the first way a reply breaks ANSWER_SCHEMA, in words safe to send back."""
 
@@ -543,70 +511,6 @@ class BedrockAnswerer:
         return _raw_from_payload(data, "bedrock", self.model)
 
 
-class ClaudeAnswerer:
-    """Calls Claude through the Claude API. Raises ``AnswererUnavailable`` on any failure."""
-
-    def __init__(self, *, model: str = CLAUDE_MODEL, timeout_seconds: float = 45.0) -> None:
-        self.model = model
-        self.timeout_seconds = timeout_seconds
-        self._client = None
-
-    def _get_client(self):
-        if self._client is None:
-            try:
-                import anthropic
-            except ImportError as exc:  # pragma: no cover - dependency is declared
-                raise AnswererUnavailable(
-                    "Anthropic SDK is not installed.", REASON_NOT_SET_UP
-                ) from exc
-            try:
-                self._client = anthropic.Anthropic(timeout=self.timeout_seconds, max_retries=1)
-            except Exception as exc:  # noqa: BLE001 - SDK raises on missing credentials
-                raise AnswererUnavailable(
-                    "No Anthropic credentials are configured.", REASON_NOT_SET_UP
-                ) from exc
-        return self._client
-
-    def answer(self, packet: ClaimPacket, question: str) -> RawAnswer:
-        return _answer_with_retry(self, packet, question, claude_usage)
-
-    def _call(self, packet: ClaimPacket, question: str, correction: str | None):
-        import anthropic
-
-        client = self._get_client()
-        try:
-            return client.beta.messages.create(
-                **claude_request(self.model, packet, question, correction),
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-            )
-        except anthropic.AuthenticationError as exc:
-            raise AnswererUnavailable(
-                "Anthropic credentials were rejected.", REASON_REFUSED
-            ) from exc
-        except anthropic.RateLimitError as exc:
-            raise AnswererUnavailable("The model is rate limited.", REASON_BUSY) from exc
-        except anthropic.APIStatusError as exc:
-            plain = REASON_NO_RESPONSE if exc.status_code >= 500 else REASON_REFUSED
-            raise AnswererUnavailable(f"The model API returned {exc.status_code}.", plain) from exc
-        except anthropic.APIConnectionError as exc:
-            raise AnswererUnavailable(
-                "The model API could not be reached.", REASON_NO_RESPONSE
-            ) from exc
-
-    def _parse(self, response) -> RawAnswer:
-        if response.stop_reason == "refusal":
-            raise AnswererUnavailable("The model declined to answer.")
-        if response.stop_reason == "max_tokens":
-            raise AnswererUnavailable("The model answer was cut off.")
-        text = next((block.text for block in response.content if block.type == "text"), "")
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise SchemaMismatch("The model answer was not valid JSON (it did not parse).") from exc
-        return _raw_from_payload(data, "anthropic", getattr(response, "model", self.model))
-
-
 _TOKEN_RE = re.compile(r"[a-z0-9]{3,}")
 _STOPWORDS = frozenset(
     "the and was what were did does for with this that claim claims from have has how any are "
@@ -766,18 +670,12 @@ def _best_sentence(source: Source, terms: set[str]) -> tuple[str, int]:
     return best[:280], best_overlap
 
 
-def _credentials_configured(provider: str = "anthropic") -> bool:
-    if provider == "bedrock":
-        return any(
-            os.getenv(name)
-            for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_PROFILE")
-        )
-    if any(
-        os.getenv(name)
-        for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE")
-    ):
-        return True
-    return (Path.home() / ".config" / "anthropic").exists()
+def _credentials_configured() -> bool:
+    """True when AWS credentials for Bedrock are in the environment (a key, keys or a profile)."""
+
+    return any(
+        os.getenv(name) for name in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_PROFILE")
+    )
 
 
 class ClaimAssistant:
@@ -786,21 +684,17 @@ class ClaimAssistant:
         repositories: Repositories,
         *,
         mode: str = "auto",
-        provider: str = "bedrock",
         model: str = "",
-        claude: Answerer | None = None,
+        answerer: Answerer | None = None,
         local: Answerer | None = None,
         ledger: UsageLedger | None = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown assistant mode {mode!r}; expected one of {MODES}.")
-        if provider not in PROVIDERS:
-            raise ValueError(f"Unknown model provider {provider!r}; expected one of {PROVIDERS}.")
         self.repositories = repositories
         self.mode = mode
-        self.provider = provider
-        self.model = model
-        self.claude = claude
+        self.model = model or NOVA_LITE_MODEL
+        self.answerer = answerer
         self.local = local or LocalAnswerer()
         self.ledger = ledger or UsageLedger()
 
@@ -811,17 +705,12 @@ class ClaimAssistant:
     def _primary(self) -> tuple[Answerer | None, str | None]:
         if self.mode == "local":
             return None, None
-        if self.claude is not None:
-            return self.claude, None
-        if self.mode == "auto" and not _credentials_configured(self.provider):
-            label = "AWS Bedrock" if self.provider == "bedrock" else "Anthropic"
-            return None, f"No {label} credentials are configured, so local rules answered."
-        model = self.model or DEFAULT_MODELS[self.provider]
-        if self.provider == "bedrock":
-            self.claude = BedrockAnswerer(model=model)
-        else:
-            self.claude = ClaudeAnswerer(model=model)
-        return self.claude, None
+        if self.answerer is not None:
+            return self.answerer, None
+        if self.mode == "auto" and not _credentials_configured():
+            return None, "No AWS Bedrock credentials are configured, so local rules answered."
+        self.answerer = BedrockAnswerer(model=self.model)
+        return self.answerer, None
 
     def ask(
         self,
@@ -910,8 +799,8 @@ class ClaimAssistant:
                 feature=feature,
                 actor_id=actor_id,
                 run_id=uuid.uuid4().hex[:12],
-                provider=raw.provider if raw else self.provider,
-                model=raw.model if raw else (self.model or DEFAULT_MODELS[self.provider]),
+                provider=raw.provider if raw else "bedrock",
+                model=raw.model if raw else self.model,
                 prompt_version=PROMPT_VERSION,
                 outcome="answered" if answered else "fell_back",
                 usage=usage,

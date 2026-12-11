@@ -2,7 +2,7 @@
 
 Usage:
     uv run python -m scripts.eval_claims                        # local rules, no network
-    uv run python -m scripts.eval_claims --mode claude --repeat 2   # the configured model, twice
+    uv run python -m scripts.eval_claims --mode bedrock --repeat 2  # the Bedrock model, twice
 
 Run it before and after any change to the prompt, the answer schema or an answerer, and compare.
 Cases live in training/evaluation/claim_qa_cases.json. Every check is about shape, grounding,
@@ -178,7 +178,6 @@ def main() -> None:
         assistant = ClaimAssistant(
             Repositories(database_path),
             mode=args.mode,
-            provider=settings.assistant_provider,
             model=settings.assistant_model,
         )
         results = run_cases(assistant, database_path, load_cases(args.cases), args.repeat)

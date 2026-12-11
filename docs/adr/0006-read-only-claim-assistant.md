@@ -15,7 +15,7 @@ Claims Operations asked to see "something quick": give an AI a claim and its pol
 - Policy wording comes from `app/modernization/policy_documents.py`, which uses the document version in force on the loss date and never the declarations page.
 - The model answers through one `Answerer` interface with a fixed `answer`, `citations` and `uncertainty` format. The code keeps only citations that exist in the packet.
   - **Default (amended 2026-12-09):** Amazon Nova Lite (`us.amazon.nova-lite-v1:0`) on Amazon Bedrock through the Converse API, with a forced answer tool. Credentials and region come from the environment only.
-  - Also available: Claude (`claude-opus-5-5`) through the Claude API, with `LOSS_DESK_MODEL_PROVIDER=anthropic`.
+  - **Amended 2026-12-10:** the Claude API path was removed. Amazon Bedrock is the only model provider; `LOSS_DESK_MODEL` can name another Bedrock model.
 - A deterministic `LocalAnswerer` handles missing credentials, API errors, refusals and timeouts. `LOSS_DESK_ASSISTANT=off` removes the feature.
 - Decision-seeking questions are declined before any model call.
 - The UI is one CSRF-protected `POST /claims/<n>/ask` that renders the answer in place and stores nothing.

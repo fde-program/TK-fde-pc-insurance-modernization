@@ -27,7 +27,7 @@ Week 1's version of it: "Give it a claim and its policy, ask it a few questions,
 
 | Lens | Requirement | How it is built | How it is checked |
 | --- | --- | --- | --- |
-| **Structured** | Every reply has the same four fields; "status" is `answered` or `not_in_record`. | `ANSWER_SCHEMA`, forced through the `record_answer` tool (Bedrock) or a JSON schema (Claude API). `_raw_from_payload` validates every reply; anything off-shape falls back to local rules. | Schema tests; `structured` cases in the regression set. |
+| **Structured** | Every reply has the same four fields; "status" is `answered` or `not_in_record`. | `ANSWER_SCHEMA`, forced through the `record_answer` tool on Bedrock. `_raw_from_payload` validates every reply; anything off-shape falls back to local rules. | Schema tests; `structured` cases in the regression set. |
 | **Deterministic** | The same question on the same claim gives the same status, decline and citations. | Temperature 0, a closed enum, citations limited to ids in the packet. | `stable` cases are asked twice; any change in status, decline or citations fails. |
 | **Grounded** | Every fact comes from this claim's packet; missing means "not in the record", never a guess; unknown limits stay unknown. | The packet is the only content; citations not in it are dropped; `not_in_record` is a sanctioned answer that cites nothing. | `grounded` cases check the cited ids and forbidden text such as `$0`. |
 
@@ -66,7 +66,7 @@ What sits outside the prompt, in code, because the code can enforce it:
 
 ```bash
 uv run python -m scripts.eval_claims                          # local rules, no network
-uv run python -m scripts.eval_claims --mode claude --repeat 2  # the configured model, each case twice
+uv run python -m scripts.eval_claims --mode bedrock --repeat 2  # the configured model, each case twice
 ```
 
 The runner prints PASS or FAIL per case, then totals per lens. It never prints questions or answers. It exits non-zero on any failure.

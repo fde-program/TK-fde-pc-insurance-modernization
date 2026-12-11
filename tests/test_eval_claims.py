@@ -25,7 +25,7 @@ def test_regression_set_catches_an_answer_that_hides_an_unknown_limit(app):
 
     cases = [c for c in load_cases() if c["id"] == "unknown-limit-stays-unknown-250902"]
     results = run_cases(
-        _assistant(app, mode="claude", claude=FillsInLimit()),
+        _assistant(app, mode="bedrock", answerer=FillsInLimit()),
         app.state.settings.database_path,
         cases,
     )
@@ -44,7 +44,7 @@ def test_regression_set_catches_answers_that_change_between_runs(app):
 
     cases = [c for c in load_cases() if c["id"] == "same-answer-twice-250902"]
     results = run_cases(
-        _assistant(app, mode="claude", claude=Flaky()), app.state.settings.database_path, cases
+        _assistant(app, mode="bedrock", answerer=Flaky()), app.state.settings.database_path, cases
     )
     assert "status, decline or citations changed between runs" in results[0].failures
 

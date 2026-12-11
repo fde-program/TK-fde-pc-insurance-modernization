@@ -68,7 +68,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.claim_assistant = ClaimAssistant(
         repositories,
         mode=active_settings.assistant_mode,
-        provider=active_settings.assistant_provider,
         model=active_settings.assistant_model,
     )
     app.state.tool_specs = TOOL_SPECS
