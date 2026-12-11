@@ -26,6 +26,7 @@ The reason is one of:
 | the AI service is busy right now | AWS is limiting requests. |
 | the AI service refused the request | AWS rejected the key or the request. |
 | the AI service did not return a usable answer | The model's reply was empty, cut off or in the wrong format. |
+| this claim's record is too long for the AI service | The claim's records would not fit the model's token budget, so nothing was sent. |
 
 Answers that did come from the AI show no notice. A declined approve or deny question shows its own message and no notice. The small grey footer still gives the technical detail for whoever looks after the system.
 
@@ -40,4 +41,4 @@ Answers that did come from the AI show no notice. A declined approve or deny que
 
 Start the app without the AWS key, open `JVM-CL-260014` and ask any question. The notice appears with "Reason: the AI service is not set up on this server."
 
-Tests: [test_claim_assistant.py](../../tests/test_claim_assistant.py) (`test_bedrock_failures_give_a_plain_reason`, `test_unusable_model_output_gives_a_plain_reason`, `test_missing_credentials_and_local_mode_give_plain_reasons`, `test_answer_from_the_model_has_no_ai_not_used_reason`, `test_declined_decision_question_shows_no_ai_not_used_notice`, `test_ask_route_shows_the_notice_only_when_the_model_was_not_used`, `test_model_failure_falls_back_to_local_rules`).
+Tests: [test_claim_assistant.py](../../tests/test_claim_assistant.py) (`test_bedrock_failures_give_a_plain_reason`, `test_unusable_model_output_gives_a_plain_reason`, `test_missing_credentials_and_local_mode_give_plain_reasons`, `test_answer_from_the_model_has_no_ai_not_used_reason`, `test_declined_decision_question_shows_no_ai_not_used_notice`, `test_ask_route_shows_the_notice_only_when_the_model_was_not_used`, `test_model_failure_falls_back_to_local_rules`); [test_claim_assistant_cost.py](../../tests/test_claim_assistant_cost.py) (`test_429_and_5xx_are_retried_once_then_fall_back`, `test_a_timeout_is_not_retried_and_falls_back_with_a_plain_reason`, `test_a_request_over_the_budget_is_never_sent_and_falls_back`).

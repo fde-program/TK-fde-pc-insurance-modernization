@@ -68,10 +68,19 @@ def test_failed_calls_log_http_status_and_error_code(app, captured, code, status
     assert "detail from AWS" not in log  # AWS message text only in verbose
 
 
-def test_verbose_adds_the_aws_error_message(app, captured):
+def test_verbose_never_logs_aws_error_text_which_can_echo_claim_text(app, captured):
     model_log.configure_model_log("verbose")
-    _ask(app, _bedrock(error=_aws_error("ValidationException", 400, "cachePoint not supported")))
-    assert "message='cachePoint not supported'" in "\n".join(captured)
+    echo = "Malformed input: wind began after 14:00 at the garage"
+    _ask(app, _bedrock(error=_aws_error("ValidationException", 400, echo)))
+    log = "\n".join(captured)
+    assert "code=ValidationException" in log
+    assert "wind began" not in log and "Malformed input" not in log
+
+
+def test_verbose_adds_network_error_detail(app, captured):
+    model_log.configure_model_log("verbose")
+    _ask(app, _bedrock(error=_endpoint_error()))
+    assert "detail=" in "\n".join(captured)
 
 
 def test_successful_calls_log_status_latency_and_tokens(app, captured):

@@ -2,7 +2,7 @@
 
 Day 3 work on the Week 1 claim assistant. Part 1 turns the ask into requirements through structured questioning and three lenses. Part 2 is the prompt that results, written as an interface: a standing contract, one data slot, an output schema and a regression set.
 
-Code: [`claim_assistant.py`](../../app/modernization/claim_assistant.py) (`PROMPT_VERSION`, `SYSTEM_PROMPT`, `ANSWER_SCHEMA`, `_user_content`, `_raw_from_payload`). Regression set: [`claim_qa_cases.json`](../../training/evaluation/claim_qa_cases.json), run by [`scripts/eval_claims.py`](../../scripts/eval_claims.py).
+Code: [`prompts.py`](../../app/modernization/prompts.py) (`PROMPT_VERSION`, `SYSTEM_PROMPT`, `CORRECTION_TEMPLATE`: the prompt library) and [`claim_assistant.py`](../../app/modernization/claim_assistant.py) (`ANSWER_SCHEMA`, `_user_content`, `_raw_from_payload`). Regression set: [`claim_qa_cases.json`](../../training/evaluation/claim_qa_cases.json), run by [`scripts/eval_claims.py`](../../scripts/eval_claims.py).
 
 ## The ask
 

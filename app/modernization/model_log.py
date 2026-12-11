@@ -6,8 +6,9 @@ Turn it on with LOSS_DESK_MODEL_LOG in .env (or the shell):
 - ``on``: one line per Bedrock HTTP call (model, HTTP status, AWS error code, stop reason,
   latency, token counts, AWS request id) and one line per question (model answered, or why
   the local rules answered instead).
-- ``verbose``: as ``on``, plus the text of AWS error messages (cut to 300 characters).
-  Those messages can echo parts of the request, so use it on a developer machine only.
+- ``verbose``: as ``on``, plus the network error detail when no HTTP reply came back (the
+  endpoint URL and the kind of failure). AWS error message text is never logged, at any level:
+  it can echo parts of the request, which may carry claim text.
 
 Lines go to stderr, so they show in the terminal running ``run.py`` or a script. Never logged:
 the question, the claim packet, the answer, names, addresses, legacy refs or credentials.
@@ -78,8 +79,7 @@ def log_call_error(model: str, error_response: dict, latency_ms: int) -> None:
         f"code={error.get('Code', '?')} model={model} latency={latency_ms}ms "
         f"request_id={meta.get('RequestId', '-')}"
     )
-    if verbose() and error.get("Message"):
-        line += f" message={str(error['Message'])[:300]!r}"
+    # Never error["Message"]: AWS can echo request content (claim text) back in it.
     logger.warning(line)
 
 

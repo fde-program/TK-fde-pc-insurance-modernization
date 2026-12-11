@@ -9,6 +9,14 @@ ENV_FILE = PROJECT_ROOT / ".env"
 
 ASSISTANT_MODES = ("auto", "bedrock", "local", "off")
 MODEL_LOG_LEVELS = ("off", "on", "verbose")
+# Any one of these is enough for boto3 to find AWS credentials for Bedrock.
+BEDROCK_CREDENTIAL_VARS = ("AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_PROFILE")
+BEDROCK_REGION_VARS = ("AWS_REGION", "AWS_DEFAULT_REGION")
+# Read timeout for one Bedrock call. Nova Lite answers in a few seconds; a call that takes
+# longer than this is abandoned and the page answers from local rules instead.
+DEFAULT_MODEL_TIMEOUT_SECONDS = 30.0
+# Room reserved for the model's answer (Converse maxTokens). Answers are two to five sentences.
+DEFAULT_MODEL_MAX_TOKENS = 1000
 
 
 def load_env_file(path: Path | None = ENV_FILE) -> list[str]:
@@ -43,6 +51,29 @@ def _flag(name: str, default: str) -> bool:
     return os.getenv(name, default).strip().lower() not in ("0", "false", "no", "off")
 
 
+def _positive_number(name: str, default: float, kind: type) -> float | int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = kind(raw)
+    except ValueError:
+        value = 0
+    if value <= 0:
+        raise ValueError(f"{name}={raw!r} is not valid; use a positive {kind.__name__}.")
+    return value
+
+
+def bedrock_setup_problem() -> str | None:
+    """What is missing for a Bedrock call, by variable name only (never a value)."""
+
+    if not any(os.getenv(name) for name in BEDROCK_CREDENTIAL_VARS):
+        return "no AWS credentials (set AWS_BEARER_TOKEN_BEDROCK in .env)"
+    if not any(os.getenv(name) for name in BEDROCK_REGION_VARS):
+        return "no AWS region (set AWS_REGION in .env)"
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     database_path: Path = PROJECT_ROOT / ".local" / "loss-desk.db"
@@ -60,8 +91,12 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8765
     # Developer log of model calls to stderr: "off", "on" (HTTP status, error code, latency,
-    # tokens) or "verbose" (plus AWS error text). Never questions, packets or answers.
+    # tokens) or "verbose" (plus network error detail). Never questions, packets, answers or
+    # AWS error message text.
     model_log: str = "off"
+    # Bedrock read timeout per call, and the room reserved for the answer.
+    model_timeout_seconds: float = DEFAULT_MODEL_TIMEOUT_SECONDS
+    model_max_tokens: int = DEFAULT_MODEL_MAX_TOKENS
 
     @classmethod
     def from_env(cls, env_file: Path | None = ENV_FILE) -> Settings:
@@ -78,6 +113,10 @@ class Settings:
             raise ValueError(
                 f"LOSS_DESK_MODEL_LOG={model_log!r} is not valid; use one of {MODEL_LOG_LEVELS}."
             )
+        # "bedrock" promises the model, so a missing key or region stops the app at boot
+        # instead of every question quietly falling back. "auto" falls back by design (W1-03).
+        if mode == "bedrock" and (problem := bedrock_setup_problem()):
+            raise ValueError(f"LOSS_DESK_ASSISTANT=bedrock but {problem}.")
         database_path = Path(
             os.getenv("LOSS_DESK_DB", str(PROJECT_ROOT / ".local" / "loss-desk.db"))
         )
@@ -98,6 +137,12 @@ class Settings:
             host=os.getenv("LOSS_DESK_HOST", "127.0.0.1"),
             port=int(os.getenv("LOSS_DESK_PORT", "8765")),
             model_log=model_log,
+            model_timeout_seconds=_positive_number(
+                "LOSS_DESK_MODEL_TIMEOUT", DEFAULT_MODEL_TIMEOUT_SECONDS, float
+            ),
+            model_max_tokens=_positive_number(
+                "LOSS_DESK_MODEL_MAX_TOKENS", DEFAULT_MODEL_MAX_TOKENS, int
+            ),
         )
 
 

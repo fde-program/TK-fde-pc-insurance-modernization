@@ -71,6 +71,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         repositories,
         mode=active_settings.assistant_mode,
         model=active_settings.assistant_model,
+        timeout_seconds=active_settings.model_timeout_seconds,
+        max_tokens=active_settings.model_max_tokens,
     )
     app.state.tool_specs = TOOL_SPECS
     app.state.allowed_transitions = ALLOWED_TRANSITIONS

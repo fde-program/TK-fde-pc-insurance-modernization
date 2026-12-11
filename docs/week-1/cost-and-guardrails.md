@@ -7,7 +7,8 @@ Day 4 work on the Week 1 claim assistant. It has two halves:
 It builds on the prompt contract in [claim-qa-prompt-contract.md](claim-qa-prompt-contract.md). The prompt is now `claim-qa/v3`.
 
 Code:
-- [`claim_assistant.py`](../../app/modernization/claim_assistant.py): `bedrock_request`, `_answer_with_retry`, `unsupported_figures`, `bedrock_guardrail_from_env`
+- [`claim_assistant.py`](../../app/modernization/claim_assistant.py): `bedrock_request`, `check_token_budget`, `BedrockAnswerer._call`, `_answer_with_retry`, `unsupported_figures`, `bedrock_guardrail_from_env`
+- [`prompts.py`](../../app/modernization/prompts.py): the prompt library (`SYSTEM_PROMPT`, `CORRECTION_TEMPLATE`, `PROMPT_VERSION`)
 - [`usage.py`](../../app/modernization/usage.py)
 
 Tests: [`test_claim_assistant_cost.py`](../../tests/test_claim_assistant_cost.py).
@@ -97,6 +98,18 @@ Trace is off, so the screened text is never echoed back. Without the variables, 
 
 It adds a layer. It doesn't replace any check in code.
 
+## Part 3: timeouts, retries and the token budget
+
+| Control | Setting | Where |
+| --- | --- | --- |
+| Connect timeout | 10 seconds | `BedrockAnswerer._get_client` |
+| Read timeout | `LOSS_DESK_MODEL_TIMEOUT`, default 30 seconds | `Settings.model_timeout_seconds` |
+| Answer room | `LOSS_DESK_MODEL_MAX_TOKENS`, default 1000 tokens (Converse `maxTokens`) | `Settings.model_max_tokens` |
+| Token budget | Estimated input (characters / 3, deliberately high) plus the answer room must fit in 8,000 tokens, or the request is never sent and local rules answer ("this claim's record is too long for the AI service"). The largest sample claim uses about 55%. | `MODEL_TOKEN_BUDGET`, `check_token_budget` |
+| Transport retry | botocore's own retries are off. We retry once, only on HTTP 429 or 5xx, after 0.5 s × 2^attempt plus up to 0.5 s of random jitter. 4xx errors, timeouts and connection failures are never retried. | `_is_retryable`, `retry_delay`, `MAX_TRANSPORT_RETRIES = 1` |
+
+Worst case for one question is therefore bounded: two model calls at most for the schema retry, each with at most one quick 429/5xx retry, and a timeout ends the attempt instead of repeating it. A Converse call only reads, so repeating it is safe; it only costs tokens.
+
 ## Acceptance criteria
 
 - [x] The request is ordered stable-first with two cache boundaries. Tests fail if a volatile value moves into the cached prefix.
@@ -104,6 +117,8 @@ It adds a layer. It doesn't replace any check in code.
 - [x] A reply that breaks the schema is retried at most once, with the problem named. A second miss falls back. Refusals, blocks and cut-offs are not retried.
 - [x] An amount that is not in the claim's record is never shown.
 - [x] An optional Bedrock guardrail screens every call when configured. A block falls back with a plain reason.
+- [x] Every call has a connect and read timeout. Only 429 and 5xx are retried, once, with jittered backoff; timeouts are not retried. Tests pin the client settings.
+- [x] A request over the token budget is never sent. The answer room is reserved first.
 - [ ] On Nova Lite: cache reads above zero on a repeated claim, and the regression set passes with `--repeat 2`. **Not yet run: it needs the AWS key on a developer machine.**
 
 ## Non-goals

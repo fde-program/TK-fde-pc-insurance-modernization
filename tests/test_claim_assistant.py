@@ -317,8 +317,12 @@ _ANSWER = {
 }
 
 
+def _no_sleep(_seconds: float) -> None:
+    """Retry backoff in tests: never wait for real, so the suite stays fast and stable."""
+
+
 def _bedrock(response=None, error=None) -> BedrockAnswerer:
-    answerer = BedrockAnswerer()
+    answerer = BedrockAnswerer(sleep=_no_sleep)
     answerer._client = _FakeBedrockRuntime(response, error)
     return answerer
 

@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import pytest
+from botocore.exceptions import ClientError, ReadTimeoutError
 
 from app.modernization.claim_assistant import (
     BEDROCK_CACHE_POINT,
+    MAX_QUESTION_LENGTH,
+    MODEL_TOKEN_BUDGET,
+    RETRY_BASE_SECONDS,
+    RETRY_JITTER_SECONDS,
     SYSTEM_PROMPT,
+    BedrockAnswerer,
     ClaimAssistant,
     bedrock_guardrail_from_env,
     bedrock_request,
+    estimate_request_tokens,
+    retry_delay,
     unsupported_figures,
 )
 from app.modernization.claim_context import build_claim_packet
@@ -277,3 +285,135 @@ def test_a_guardrail_block_falls_back_with_a_plain_reason(app):
     assert answer.provider == "local-rules"
     assert answer.ai_not_used_reason == "the AI safety filter blocked this answer"
     assert len(client.sent) == 1
+
+
+# --- transport: timeouts and retries (fake client, no network, no real waiting) ----------
+
+
+class _Script:
+    """A fake bedrock-runtime client: each call raises or returns the next scripted item."""
+
+    def __init__(self, *items):
+        self.items = list(items)
+        self.calls = 0
+
+    def converse(self, **kwargs):
+        item = self.items[min(self.calls, len(self.items) - 1)]
+        self.calls += 1
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def _http_error(code: str, status: int) -> ClientError:
+    return ClientError(
+        {"Error": {"Code": code, "Message": "x"}, "ResponseMetadata": {"HTTPStatusCode": status}},
+        "Converse",
+    )
+
+
+def _ask_scripted(app, client, waits=None):
+    answerer = BedrockAnswerer(sleep=(waits.append if waits is not None else lambda _s: None))
+    answerer._client = client
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=answerer)
+    return assistant.ask("JVM-CL-260014", "When did the wind begin?")
+
+
+def test_a_throttled_call_is_retried_once_after_a_jittered_backoff(app):
+    waits: list[float] = []
+    client = _Script(_http_error("ThrottlingException", 429), _tool_reply(_ANSWER))
+    answer = _ask_scripted(app, client, waits)
+    assert client.calls == 2
+    assert answer.provider == "bedrock"
+    assert len(waits) == 1
+    assert RETRY_BASE_SECONDS <= waits[0] <= RETRY_BASE_SECONDS + RETRY_JITTER_SECONDS
+
+
+@pytest.mark.parametrize(
+    ("error", "plain"),
+    [
+        (_http_error("ThrottlingException", 429), "the AI service is busy right now"),
+        (_http_error("ServiceUnavailableException", 503), "the AI service did not respond"),
+        (_http_error("InternalServerException", 500), "the AI service did not respond"),
+    ],
+)
+def test_429_and_5xx_are_retried_once_then_fall_back(app, error, plain):
+    client = _Script(error)
+    answer = _ask_scripted(app, client)
+    assert client.calls == 2  # one retry, never more
+    assert answer.provider == "local-rules"
+    assert answer.ai_not_used_reason == plain
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _http_error("AccessDeniedException", 403),
+        _http_error("ValidationException", 400),
+        _http_error("ResourceNotFoundException", 404),
+    ],
+)
+def test_client_errors_are_never_retried(app, error):
+    waits: list[float] = []
+    client = _Script(error, _tool_reply(_ANSWER))
+    answer = _ask_scripted(app, client, waits)
+    assert client.calls == 1
+    assert waits == []
+    assert answer.provider == "local-rules"
+
+
+def test_a_timeout_is_not_retried_and_falls_back_with_a_plain_reason(app):
+    client = _Script(ReadTimeoutError(endpoint_url="https://bedrock-runtime.example"))
+    answer = _ask_scripted(app, client)
+    assert client.calls == 1  # a retry could cost another full timeout
+    assert answer.provider == "local-rules"
+    assert answer.ai_not_used_reason == "the AI service did not respond"
+    assert "ReadTimeoutError" in answer.fallback_reason
+
+
+def test_retry_delay_backs_off_exponentially_with_bounded_jitter():
+    for attempt in (0, 1, 2):
+        floor = RETRY_BASE_SECONDS * 2**attempt
+        delays = [retry_delay(attempt) for _ in range(200)]
+        assert all(floor <= delay <= floor + RETRY_JITTER_SECONDS for delay in delays)
+        assert len(set(delays)) > 1  # jittered, so callers do not retry in lockstep
+
+
+def test_the_bedrock_client_has_timeouts_and_never_retries_on_its_own(monkeypatch):
+    # Pins the transport settings: removing a timeout or re-enabling botocore retries fails here.
+    monkeypatch.setenv("AWS_REGION", "us-west-2")
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-only-not-a-real-key")
+    config = BedrockAnswerer(timeout_seconds=12.5)._get_client().meta.config
+    assert config.connect_timeout == 10
+    assert config.read_timeout == 12.5
+    assert config.retries["total_max_attempts"] == 1
+
+
+def test_configured_answer_room_is_what_the_request_reserves(app):
+    sent = bedrock_request("m", _packet(app), "When?", max_tokens=600)
+    assert sent["inferenceConfig"]["maxTokens"] == 600
+
+
+# --- token budget -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "claim_number",
+    ["JVM-CL-250871", "JVM-CL-250902", "JVM-CL-260014", "JVM-CL-260015", "JVM-CL-260016"],
+)
+def test_every_sample_claim_fits_the_budget_with_room_to_spare(app, claim_number):
+    request = bedrock_request("m", _packet(app, claim_number), "x" * MAX_QUESTION_LENGTH)
+    used = estimate_request_tokens(request) + request["inferenceConfig"]["maxTokens"]
+    assert used <= MODEL_TOKEN_BUDGET * 0.6
+
+
+def test_a_request_over_the_budget_is_never_sent_and_falls_back(app):
+    client = _Script(_tool_reply(_ANSWER))
+    answerer = BedrockAnswerer(max_tokens=MODEL_TOKEN_BUDGET, sleep=lambda _s: None)
+    answerer._client = client
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=answerer)
+    answer = assistant.ask("JVM-CL-260014", "When did the wind begin?")
+    assert client.calls == 0  # refused before any network call, so it costs nothing
+    assert answer.provider == "local-rules"
+    assert answer.ai_not_used_reason == "this claim's record is too long for the AI service"
+    assert answer.citations  # the local rules still answer from the record

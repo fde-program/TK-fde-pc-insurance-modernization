@@ -28,7 +28,14 @@ def _is_present(name: str) -> bool:
 
 def describe(env_file: Path | None = ENV_FILE) -> list[str]:
     loaded = load_env_file(env_file)
-    settings = Settings.from_env(env_file=None)
+    env_note = f"{ENV_FILE.name} found, {len(loaded)} value(s) loaded"
+    if env_file is None or not env_file.is_file():
+        env_note = f"no {ENV_FILE.name} (copy .env.example to .env)"
+    try:
+        settings = Settings.from_env(env_file=None)
+    except ValueError as exc:
+        # The message names variables only, never their values.
+        return [f"settings file:      {env_note}", f"=> the app will not start: {exc}"]
     has_aws = _credentials_configured()
     mode = settings.assistant_mode
     if mode == "off":
@@ -37,8 +44,6 @@ def describe(env_file: Path | None = ENV_FILE) -> list[str]:
         verdict = "local rules only; no model calls"
     elif has_aws:
         verdict = "answers come from Amazon Bedrock (local rules if a call fails)"
-    elif mode == "bedrock":
-        verdict = "will try Bedrock but no AWS credentials are set, so every answer falls back"
     else:
         verdict = "no AWS credentials, so local rules answer"
     key_present = _is_present(_BEDROCK_KEY_VAR)
@@ -50,9 +55,6 @@ def describe(env_file: Path | None = ENV_FILE) -> list[str]:
         else "not used"
     )
     app_url = f"http://{settings.host}:{settings.port}/welcome"
-    env_note = f"{ENV_FILE.name} found, {len(loaded)} value(s) loaded"
-    if env_file is None or not env_file.is_file():
-        env_note = f"no {ENV_FILE.name} (copy .env.example to .env)"
     return [
         f"settings file:      {env_note}",
         f"app:                {app_url}  (env {settings.environment_name})",
@@ -62,6 +64,8 @@ def describe(env_file: Path | None = ENV_FILE) -> list[str]:
         f"AWS region:         {region}",
         "Bedrock API key:    " + ("set (hidden)" if key_present else "not set"),
         f"guardrail:          {guardrail_note}",
+        f"model limits:       {settings.model_timeout_seconds:g}s timeout, "
+        f"{settings.model_max_tokens} answer tokens",
         f"model call log:     {settings.model_log}  (LOSS_DESK_MODEL_LOG: off / on / verbose)",
         f"=> {verdict}",
     ]
