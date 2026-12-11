@@ -105,8 +105,10 @@ class Redactor:
         if holder_name:
             self._exact.append((holder_name, REDACTED_NAME))
             # Polaris extracts write "LAST, FIRST"; split on punctuation so each part matches.
+            # Two-letter parts ("Li", "Wu") are names too. Single letters are initials: matching
+            # them would blank every "a" or "I" in the question, so they are left alone.
             for part in re.split(r"[^\w'-]+", holder_name):
-                if len(part) > 2:
+                if len(part) >= 2:
                     self._exact.append((part, REDACTED_NAME))
 
     def __call__(self, text: str | None) -> str:

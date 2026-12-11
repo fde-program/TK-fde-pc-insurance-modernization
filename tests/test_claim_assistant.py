@@ -241,6 +241,27 @@ def test_redactor_handles_polaris_name_format_and_legacy_refs():
         assert leaked.lower() not in text.lower()
 
 
+def test_redactor_removes_two_letter_name_parts_as_whole_words():
+    from app.modernization.claim_context import Redactor
+
+    redact = Redactor(holder_name="LI, AL", property_address="")
+    text = redact("What did Li report? Did al call back? Al Li said the lining failed.")
+    assert "[policyholder]" in text
+    for word in text.replace("?", " ").replace(".", " ").split():
+        assert word.lower() not in {"li", "al"}
+    assert "lining" in text, "only whole words are replaced"
+
+
+def test_typed_short_name_never_reaches_the_model(app):
+    from dataclasses import replace
+
+    from app.modernization.claim_context import Redactor
+
+    packet = build_claim_packet(app.state.repositories, "JVM-CL-260014")
+    packet = replace(packet, redactor=Redactor(holder_name="LI, AL", property_address=""))
+    assert packet.clean_question("What did Li report?") == "What did [policyholder] report?"
+
+
 class _FakeBedrockRuntime:
     """Stands in for the boto3 bedrock-runtime client; nothing leaves the process."""
 

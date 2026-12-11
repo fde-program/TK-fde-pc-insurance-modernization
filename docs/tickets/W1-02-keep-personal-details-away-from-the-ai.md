@@ -37,4 +37,4 @@ It recognises the details it knows for **this claim**: its policyholder's name a
 
 On `JVM-CL-260014`, ask a question that includes the policyholder's name shown on the claim page. The notice appears above the answer.
 
-Tests: [test_claim_assistant.py](../../tests/test_claim_assistant.py) (`test_typed_question_is_redacted_before_any_answerer_sees_it` for all five claims, `test_bedrock_request_never_carries_a_typed_name`, `test_local_fallback_also_gets_the_redacted_question`, `test_ask_route_tells_the_user_when_details_were_removed`, `test_bedrock_request_contains_no_names_addresses_or_legacy_refs`).
+Tests: [test_claim_assistant.py](../../tests/test_claim_assistant.py) (`test_typed_question_is_redacted_before_any_answerer_sees_it` for all five claims, `test_bedrock_request_never_carries_a_typed_name`, `test_local_fallback_also_gets_the_redacted_question`, `test_ask_route_tells_the_user_when_details_were_removed`, `test_bedrock_request_contains_no_names_addresses_or_legacy_refs`, `test_redactor_removes_two_letter_name_parts_as_whole_words`, `test_typed_short_name_never_reaches_the_model`).
