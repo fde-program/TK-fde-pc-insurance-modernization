@@ -9,6 +9,7 @@ Dana's ask: *"Give it a claim and its policy, ask it a few questions, and let me
 | Honest read of the inherited system | [assessment.md](assessment.md) |
 | Week 1 tickets, one file each (W1-01 to W1-07) | [docs/tickets/](../tickets/README.md) |
 | Day 3: requirements synthesis, prompt contract and regression set | [claim-qa-prompt-contract.md](claim-qa-prompt-contract.md) |
+| Day 4: prompt caching, token tracking and output guardrails | [cost-and-guardrails.md](cost-and-guardrails.md) |
 | Spec, user stories and tickets for what comes next | [spec.md](spec.md) |
 | Supervisor screen, first sketch | Design canvas *Supervisor Triage Sketch* on claude.ai (private to the author until shared); described below |
 | Decision record | [ADR 0006: read-only claim assistant](../adr/0006-read-only-claim-assistant.md) |

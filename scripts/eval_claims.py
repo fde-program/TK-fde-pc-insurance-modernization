@@ -109,7 +109,10 @@ def run_cases(
         question = case["question"].replace(PLACEHOLDER, name)
         expect = case.get("expect", {})
         runs = max(repeat, 2 if expect.get("stable") else 1)
-        answers = [assistant.ask(case["claim"], question) for _ in range(runs)]
+        answers = [
+            assistant.ask(case["claim"], question, actor_id="eval", feature="eval")
+            for _ in range(runs)
+        ]
         result = CaseResult(case["id"], case.get("lens", ""))
         if answers[0] is None:
             result.failures.append("no answer (unknown claim or assistant off)")
@@ -126,6 +129,19 @@ def run_cases(
             result.failures.append("answer text changed between runs")
         results.append(result)
     return results
+
+
+def spend_line(assistant: ClaimAssistant) -> str:
+    """One line of token spend for the run; counts only, never content."""
+
+    total = assistant.ledger.summary()["total"]
+    if not total["calls"]:
+        return "tokens: no model calls (local rules)"
+    return (
+        f"tokens: {total['calls']} calls, {total['input_tokens']} input, "
+        f"{total['output_tokens']} output, {total['cache_read_tokens']} cache read, "
+        f"{total['cache_write_tokens']} cache write"
+    )
 
 
 def summarise(results: list[CaseResult], mode: str) -> str:
@@ -167,6 +183,7 @@ def main() -> None:
         )
         results = run_cases(assistant, database_path, load_cases(args.cases), args.repeat)
     print(summarise(results, args.mode))
+    print(spend_line(assistant))
     sys.exit(0 if all(r.passed for r in results) else 1)
 
 

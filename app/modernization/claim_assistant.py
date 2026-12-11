@@ -21,11 +21,20 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import dataclass, field, replace
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Protocol
 
 from app.modernization.claim_context import ClaimPacket, Source, build_claim_packet
+from app.modernization.usage import (
+    TokenUsage,
+    UsageLedger,
+    UsageRecord,
+    bedrock_usage,
+    claude_usage,
+)
 from app.repositories import Repositories
 
 CLAUDE_MODEL = "claude-opus-5-5"
@@ -45,7 +54,7 @@ DECISION_REQUEST_RE = re.compile(
 # The prompt is an interface: a versioned template with one data slot. Bump PROMPT_VERSION on
 # any change to SYSTEM_PROMPT, ANSWER_SCHEMA or _user_content, and re-run scripts.eval_claims
 # before and after. History: docs/week-1/claim-qa-prompt-contract.md.
-PROMPT_VERSION = "claim-qa/v2"
+PROMPT_VERSION = "claim-qa/v3"
 
 SYSTEM_PROMPT = """\
 You help Juniper Vale Mutual claims supervisors read one claim quickly. You are read-only.
@@ -112,6 +121,8 @@ class RawAnswer:
     provider: str
     model: str
     status: str = "answered"
+    # Tokens the model calls behind this answer consumed; None for the local rules.
+    usage: TokenUsage | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +153,8 @@ class ClaimAnswer:
     prompt_version: str | None = None
     # "answered", or "not_in_record" when the record honestly does not answer the question.
     status: str = "answered"
+    # Tokens spent on model calls for this question, including a call whose reply was rejected.
+    usage: TokenUsage | None = None
 
     @property
     def grounded(self) -> bool:
@@ -160,6 +173,8 @@ REASON_NO_RESPONSE = "the AI service did not respond"
 REASON_REFUSED = "the AI service refused the request"
 REASON_BUSY = "the AI service is busy right now"
 REASON_UNUSABLE = "the AI service did not return a usable answer"
+REASON_BLOCKED = "the AI safety filter blocked this answer"
+REASON_UNSUPPORTED_FIGURE = "the AI answer gave an amount that is not in this claim's record"
 
 _BEDROCK_BUSY_CODES = frozenset(
     {"ThrottlingException", "ServiceQuotaExceededException", "TooManyRequestsException"}
@@ -180,6 +195,56 @@ class AnswererUnavailable(RuntimeError):
     def __init__(self, message: str, plain_reason: str = REASON_UNUSABLE) -> None:
         super().__init__(message)
         self.plain_reason = plain_reason
+        # Set when the model did reply (and was billed) but the reply was rejected.
+        self.usage: TokenUsage | None = None
+
+
+class SchemaMismatch(AnswererUnavailable):
+    """The model replied, but not in the agreed shape. Worth one corrected retry."""
+
+
+# One corrected retry, never more: each retry is another billable call and more waiting.
+MAX_SCHEMA_RETRIES = 1
+
+CORRECTION_TEMPLATE = (
+    "Your previous reply was rejected: {problem}. Call record_answer exactly once with all four "
+    "fields: status (answered or not_in_record), answer (non-empty text), citations (a list of "
+    "source ids) and uncertainty (text, or an empty string)."
+)
+
+
+# Valid JSON can still carry an invented fact. Amounts are the high-stakes facts here (a wrong
+# limit or deductible can be paid or reserved against), so every amount in a model answer must
+# appear in this claim's packet; otherwise the answer is not shown. Money with a currency sign
+# and comma-grouped numbers are checked; the packet side also accepts bare numbers of 3+ digits.
+_ANSWER_FIGURE_RE = re.compile(r"\$\s?\d[\d,]*(?:\.\d{1,2})?|\b\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?\b")
+_PACKET_FIGURE_RE = re.compile(
+    r"\$\s?\d[\d,]*(?:\.\d{1,2})?|\b\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?\b|\b\d{3,}\b"
+)
+
+
+def _figure_key(text: str) -> str | None:
+    cleaned = text.replace("$", "").replace(",", "").strip()
+    try:
+        value = Decimal(cleaned)
+    except InvalidOperation:
+        return None
+    return str(int(value)) if value == value.to_integral_value() else f"{value:.2f}"
+
+
+def unsupported_figures(text: str, packet: ClaimPacket) -> list[str]:
+    """Amounts in ``text`` that do not appear anywhere in the claim packet."""
+
+    known = {
+        key
+        for match in _PACKET_FIGURE_RE.findall(packet.to_model_input())
+        if (key := _figure_key(match)) is not None
+    }
+    return [
+        match.strip()
+        for match in _ANSWER_FIGURE_RE.findall(text)
+        if _figure_key(match) not in known
+    ]
 
 
 def _bedrock_plain_reason(code: str) -> str:
@@ -196,29 +261,138 @@ def _as_data(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _packet_content(packet: ClaimPacket) -> str:
+    return f"<claim_packet>\n{_as_data(packet.to_model_input())}\n</claim_packet>"
+
+
+def _question_content(question: str) -> str:
+    return f"<question>{_as_data(question)}</question>"
+
+
 def _user_content(packet: ClaimPacket, question: str) -> str:
-    return (
-        f"<claim_packet>\n{_as_data(packet.to_model_input())}\n</claim_packet>\n\n"
-        f"<question>{_as_data(question)}</question>"
-    )
+    return f"{_packet_content(packet)}\n\n{_question_content(question)}"
+
+
+# Prompt caching is a prefix match: one changed byte invalidates everything after it. The
+# request is therefore ordered from most to least stable, with a cache boundary after each
+# stable part: the system prompt (identical on every call), then this claim's packet
+# (identical for every question about the claim), then the question, which is never cached.
+# Nothing volatile (time, request ids, user ids) may be added before a boundary.
+BEDROCK_CACHE_POINT = {"cachePoint": {"type": "default"}}
+
+
+def _correction_content(problem: str | None) -> list[str]:
+    return [CORRECTION_TEMPLATE.format(problem=problem)] if problem else []
+
+
+def bedrock_guardrail_from_env() -> dict | None:
+    """Optional Amazon Bedrock Guardrails screening, configured only by environment.
+
+    LOSS_DESK_BEDROCK_GUARDRAIL_ID names a guardrail created in the AWS account (content filters,
+    prompt-attack filter, denied topics, PII). LOSS_DESK_BEDROCK_GUARDRAIL_VERSION defaults to
+    DRAFT. It screens policy-shaped failures; it does not replace the schema check, the
+    citation check, the figure check or the decision guard, which stay in code.
+    """
+
+    identifier = os.getenv("LOSS_DESK_BEDROCK_GUARDRAIL_ID", "").strip()
+    if not identifier:
+        return None
+    version = os.getenv("LOSS_DESK_BEDROCK_GUARDRAIL_VERSION", "").strip() or "DRAFT"
+    # Trace stays off: a trace can echo the screened text back into the response.
+    return {"guardrailIdentifier": identifier, "guardrailVersion": version, "trace": "disabled"}
+
+
+def bedrock_request(
+    model: str,
+    packet: ClaimPacket,
+    question: str,
+    correction: str | None = None,
+    guardrail: dict | None = None,
+) -> dict:
+    """The Converse request, stable prefix first. Built in one place so tests can pin it.
+
+    A corrected retry adds one text block after the question, so the cached prefix still hits.
+    """
+
+    request = {
+        "modelId": model,
+        "system": [{"text": SYSTEM_PROMPT}, BEDROCK_CACHE_POINT],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"text": _packet_content(packet)},
+                    BEDROCK_CACHE_POINT,
+                    {"text": _question_content(question)},
+                    *({"text": text} for text in _correction_content(correction)),
+                ],
+            }
+        ],
+        "inferenceConfig": {"maxTokens": 1000, "temperature": 0},
+        "toolConfig": {"tools": [ANSWER_TOOL], "toolChoice": {"any": {}}},
+    }
+    if guardrail:
+        request["guardrailConfig"] = guardrail
+    return request
+
+
+def claude_request(
+    model: str, packet: ClaimPacket, question: str, correction: str | None = None
+) -> dict:
+    """The Claude API request, with the same stable-first order and cache boundaries."""
+
+    ephemeral = {"type": "ephemeral"}
+    return {
+        "model": model,
+        "max_tokens": 4000,
+        "system": [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": ephemeral}],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": _packet_content(packet), "cache_control": ephemeral},
+                    {"type": "text", "text": _question_content(question)},
+                    *({"type": "text", "text": t} for t in _correction_content(correction)),
+                ],
+            }
+        ],
+        "output_config": {
+            "effort": "medium",
+            "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
+        },
+    }
+
+
+def _schema_problem(data: object) -> str | None:
+    """Name the first way a reply breaks ANSWER_SCHEMA, in words safe to send back."""
+
+    if not isinstance(data, dict):
+        return "the reply was not a JSON object"
+    extra = sorted(set(data) - set(ANSWER_SCHEMA["properties"]))
+    if extra:
+        return "the reply had fields that are not in the schema"
+    if data.get("status") not in ANSWER_STATUSES:
+        return "status must be answered or not_in_record"
+    answer = data.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
+        return "answer must be non-empty text"
+    citations = data.get("citations")
+    if not isinstance(citations, list) or not all(isinstance(item, str) for item in citations):
+        return "citations must be a list of source id strings"
+    if not isinstance(data.get("uncertainty"), str):
+        return "uncertainty must be text (use an empty string if nothing limits the answer)"
+    return None
 
 
 def _raw_from_payload(data: object, provider: str, model: str) -> RawAnswer:
     """Validate a reply against ANSWER_SCHEMA; anything off-shape is a handled fallback."""
 
-    if not isinstance(data, dict):
-        raise AnswererUnavailable("The model answer was not in the expected format.")
-    status, answer = data.get("status"), data.get("answer")
-    citations, uncertainty = data.get("citations"), data.get("uncertainty")
-    if (
-        status not in ANSWER_STATUSES
-        or not isinstance(answer, str)
-        or not answer.strip()
-        or not isinstance(citations, list)
-        or not all(isinstance(item, str) for item in citations)
-        or not isinstance(uncertainty, str)
-    ):
-        raise AnswererUnavailable("The model answer did not match the answer schema.")
+    problem = _schema_problem(data)
+    if problem:
+        raise SchemaMismatch(f"The model answer did not match the answer schema ({problem}).")
+    assert isinstance(data, dict)
+    status, answer = data["status"], data["answer"]
+    citations, uncertainty = data["citations"], data["uncertainty"]
     return RawAnswer(
         answer=answer.strip(),
         citations=tuple(citations) if status == "answered" else (),
@@ -227,6 +401,44 @@ def _raw_from_payload(data: object, provider: str, model: str) -> RawAnswer:
         model=model,
         status=status,
     )
+
+
+def _answer_with_retry(answerer, packet: ClaimPacket, question: str, read_usage) -> RawAnswer:
+    """Call the model; on a schema mismatch, retry once with the specific problem fed back.
+
+    Only shape failures are retried: a refusal, a guardrail block, a cut-off answer or a
+    network error goes straight to the fallback. Tokens from every call are summed, because
+    every call is billed.
+    """
+
+    correction: str | None = None
+    spent: TokenUsage | None = None
+    for attempt in range(1 + MAX_SCHEMA_RETRIES):
+        try:
+            response = answerer._call(packet, question, correction)
+        except AnswererUnavailable as exc:
+            exc.usage = spent
+            raise
+        usage = read_usage(response)
+        spent = usage if spent is None else spent + usage
+        try:
+            raw = answerer._parse(response)
+        except SchemaMismatch as exc:
+            if attempt < MAX_SCHEMA_RETRIES:
+                correction = _problem_of(exc)
+                continue
+            exc.usage = spent
+            raise
+        except AnswererUnavailable as exc:
+            exc.usage = spent
+            raise
+        return replace(raw, usage=spent)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _problem_of(exc: SchemaMismatch) -> str:
+    match = re.search(r"\((.+)\)\.?$", str(exc))
+    return match.group(1) if match else "the reply did not match the answer schema"
 
 
 ANSWER_TOOL_NAME = "record_answer"
@@ -247,9 +459,16 @@ class BedrockAnswerer:
     ``AWS_REGION``.
     """
 
-    def __init__(self, *, model: str = NOVA_LITE_MODEL, timeout_seconds: float = 45.0) -> None:
+    def __init__(
+        self,
+        *,
+        model: str = NOVA_LITE_MODEL,
+        timeout_seconds: float = 45.0,
+        guardrail: dict | None = None,
+    ) -> None:
         self.model = model
         self.timeout_seconds = timeout_seconds
+        self.guardrail = guardrail if guardrail is not None else bedrock_guardrail_from_env()
         self._client = None
 
     def _get_client(self):
@@ -280,16 +499,15 @@ class BedrockAnswerer:
         return self._client
 
     def answer(self, packet: ClaimPacket, question: str) -> RawAnswer:
+        return _answer_with_retry(self, packet, question, bedrock_usage)
+
+    def _call(self, packet: ClaimPacket, question: str, correction: str | None) -> dict:
         from botocore.exceptions import BotoCoreError, ClientError
 
         client = self._get_client()
         try:
-            response = client.converse(
-                modelId=self.model,
-                system=[{"text": SYSTEM_PROMPT}],
-                messages=[{"role": "user", "content": [{"text": _user_content(packet, question)}]}],
-                inferenceConfig={"maxTokens": 1000, "temperature": 0},
-                toolConfig={"tools": [ANSWER_TOOL], "toolChoice": {"any": {}}},
+            return client.converse(
+                **bedrock_request(self.model, packet, question, correction, self.guardrail)
             )
         except ClientError as exc:
             # Only the error code is surfaced: AWS messages can echo request details.
@@ -301,9 +519,12 @@ class BedrockAnswerer:
             raise AnswererUnavailable(
                 f"Bedrock could not be reached ({type(exc).__name__}).", REASON_NO_RESPONSE
             ) from exc
+
+    def _parse(self, response: dict) -> RawAnswer:
         stop_reason = response.get("stopReason")
         if stop_reason in ("guardrail_intervened", "content_filtered"):
-            raise AnswererUnavailable("The model declined to answer.")
+            # The blocked text and any canned message are discarded, never shown or logged.
+            raise AnswererUnavailable("The model declined to answer.", REASON_BLOCKED)
         if stop_reason == "max_tokens":
             raise AnswererUnavailable("The model answer was cut off.")
         blocks = response.get("output", {}).get("message", {}).get("content", [])
@@ -314,11 +535,11 @@ class BedrockAnswerer:
         text = "".join(block.get("text", "") for block in blocks)
         match = re.search(r"\{.*\}", text, re.DOTALL)
         if not match:
-            raise AnswererUnavailable("The model answer was not valid JSON.")
+            raise SchemaMismatch("The model answer was not valid JSON (no JSON object found).")
         try:
             data = json.loads(match.group(0))
         except json.JSONDecodeError as exc:
-            raise AnswererUnavailable("The model answer was not valid JSON.") from exc
+            raise SchemaMismatch("The model answer was not valid JSON (it did not parse).") from exc
         return _raw_from_payload(data, "bedrock", self.model)
 
 
@@ -347,19 +568,15 @@ class ClaudeAnswerer:
         return self._client
 
     def answer(self, packet: ClaimPacket, question: str) -> RawAnswer:
+        return _answer_with_retry(self, packet, question, claude_usage)
+
+    def _call(self, packet: ClaimPacket, question: str, correction: str | None):
         import anthropic
 
         client = self._get_client()
         try:
-            response = client.beta.messages.create(
-                model=self.model,
-                max_tokens=4000,
-                system=SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": _user_content(packet, question)}],
-                output_config={
-                    "effort": "medium",
-                    "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
-                },
+            return client.beta.messages.create(
+                **claude_request(self.model, packet, question, correction),
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
             )
@@ -376,6 +593,8 @@ class ClaudeAnswerer:
             raise AnswererUnavailable(
                 "The model API could not be reached.", REASON_NO_RESPONSE
             ) from exc
+
+    def _parse(self, response) -> RawAnswer:
         if response.stop_reason == "refusal":
             raise AnswererUnavailable("The model declined to answer.")
         if response.stop_reason == "max_tokens":
@@ -384,7 +603,7 @@ class ClaudeAnswerer:
         try:
             data = json.loads(text)
         except json.JSONDecodeError as exc:
-            raise AnswererUnavailable("The model answer was not valid JSON.") from exc
+            raise SchemaMismatch("The model answer was not valid JSON (it did not parse).") from exc
         return _raw_from_payload(data, "anthropic", getattr(response, "model", self.model))
 
 
@@ -571,6 +790,7 @@ class ClaimAssistant:
         model: str = "",
         claude: Answerer | None = None,
         local: Answerer | None = None,
+        ledger: UsageLedger | None = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown assistant mode {mode!r}; expected one of {MODES}.")
@@ -582,6 +802,7 @@ class ClaimAssistant:
         self.model = model
         self.claude = claude
         self.local = local or LocalAnswerer()
+        self.ledger = ledger or UsageLedger()
 
     @property
     def enabled(self) -> bool:
@@ -602,7 +823,14 @@ class ClaimAssistant:
             self.claude = ClaudeAnswerer(model=model)
         return self.claude, None
 
-    def ask(self, claim_number: str, question: str) -> ClaimAnswer | None:
+    def ask(
+        self,
+        claim_number: str,
+        question: str,
+        *,
+        actor_id: str = "unknown",
+        feature: str = "claim-qa",
+    ) -> ClaimAnswer | None:
         if not self.enabled:
             return None
         question = " ".join(question.split())[:MAX_QUESTION_LENGTH]
@@ -631,14 +859,27 @@ class ClaimAssistant:
         primary, fallback_reason = self._primary()
         raw: RawAnswer | None = None
         ai_not_used_reason: str | None = None
+        usage: TokenUsage | None = None
         if primary is None:
             ai_not_used_reason = REASON_TURNED_OFF if self.mode == "local" else REASON_NOT_SET_UP
         else:
             try:
                 raw = primary.answer(packet, safe_question)
+                usage = raw.usage
+                if unsupported_figures(f"{raw.answer} {raw.uncertainty}", packet):
+                    # Never show an amount the record does not hold; the figure itself is not
+                    # repeated in the reason, which reaches the page footer.
+                    raw = None
+                    fallback_reason = (
+                        "The model answer gave an amount that is not in this claim's record. "
+                        "Local rules answered instead."
+                    )
+                    ai_not_used_reason = REASON_UNSUPPORTED_FIGURE
             except AnswererUnavailable as exc:
                 fallback_reason = f"{exc} Local rules answered instead."
                 ai_not_used_reason = exc.plain_reason
+                usage = exc.usage
+            self._record_usage(raw, usage, feature, actor_id, answered=raw is not None)
         if raw is None:
             raw = self.local.answer(packet, safe_question)
         return self._finalise(
@@ -648,6 +889,33 @@ class ClaimAssistant:
             fallback_reason,
             question_redacted=safe_question != question,
             ai_not_used_reason=ai_not_used_reason,
+            usage=usage,
+        )
+
+    def _record_usage(
+        self,
+        raw: RawAnswer | None,
+        usage: TokenUsage | None,
+        feature: str,
+        actor_id: str,
+        *,
+        answered: bool,
+    ) -> None:
+        """Record token counts for a model call. Never the question, answer or claim data."""
+
+        if usage is None:
+            return
+        self.ledger.record(
+            UsageRecord(
+                feature=feature,
+                actor_id=actor_id,
+                run_id=uuid.uuid4().hex[:12],
+                provider=raw.provider if raw else self.provider,
+                model=raw.model if raw else (self.model or DEFAULT_MODELS[self.provider]),
+                prompt_version=PROMPT_VERSION,
+                outcome="answered" if answered else "fell_back",
+                usage=usage,
+            )
         )
 
     def _finalise(
@@ -659,6 +927,7 @@ class ClaimAssistant:
         *,
         question_redacted: bool = False,
         ai_not_used_reason: str | None = None,
+        usage: TokenUsage | None = None,
     ) -> ClaimAnswer:
         citations: list[Citation] = []
         dropped: list[str] = []
@@ -684,4 +953,5 @@ class ClaimAssistant:
             ai_not_used_reason=ai_not_used_reason,
             prompt_version=None if ai_not_used_reason else PROMPT_VERSION,
             status=raw.status,
+            usage=usage,
         )
