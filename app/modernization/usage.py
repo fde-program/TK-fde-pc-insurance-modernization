@@ -51,7 +51,9 @@ def _count(value: object) -> int:
 def bedrock_usage(response: dict) -> TokenUsage:
     """Read the Converse ``usage`` block. Missing fields count as zero."""
 
-    usage = response.get("usage") or {}
+    usage = response.get("usage") if isinstance(response, dict) else None
+    if not isinstance(usage, dict):
+        usage = {}
     return TokenUsage(
         input_tokens=_count(usage.get("inputTokens")),
         output_tokens=_count(usage.get("outputTokens")),

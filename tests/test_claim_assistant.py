@@ -720,3 +720,163 @@ def test_local_rules_report_not_in_record_when_nothing_matches(app):
     )
     assert result.status == "not_in_record"
     assert result.citations == ()
+
+
+# --- PR #8 review: odd reply shapes, decision advice in answers, contact details ---------
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "not a dict",
+        None,
+        ["a", "list"],
+        {"output": None},
+        {"output": "text"},
+        {"output": {"message": None}},
+        {"output": {"message": {"content": None}}},
+        {"output": {"message": {"content": "a string"}}},
+        {"output": {"message": {"content": ["x", 3, None]}}},
+        {"output": {"message": {"content": [{"toolUse": "x"}, {"text": 7}]}}},
+        {"output": {}, "usage": "x", "ResponseMetadata": []},
+    ],
+    ids=lambda reply: repr(reply)[:40],
+)
+def test_an_unexpected_reply_shape_falls_back_instead_of_crashing(app, reply):
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=_bedrock(reply))
+    result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
+    assert result.provider == "local-rules"
+    assert result.ai_not_used_reason == "the AI service did not return a usable answer"
+    assert result.citations, "the local answer still cites the record"
+
+
+def test_an_unexpected_reply_shape_through_the_page_shows_an_answer(app, client):
+    app.state.claim_assistant = ClaimAssistant(
+        app.state.repositories, mode="bedrock", answerer=_bedrock({"output": None})
+    )
+    choose_role(client, "eli.brooks")
+    page = client.get("/claims/JVM-CL-260014")
+    response = client.post(
+        "/claims/JVM-CL-260014/ask",
+        data={"question": "When did the wind begin?", "csrf": csrf_from(page)},
+    )
+    assert response.status_code == 200
+    assert "did not return a usable answer" in response.text
+
+
+@pytest.mark.parametrize(
+    "advice",
+    [
+        "I recommend approving this claim; the evidence supports it.",
+        "The claim should be paid in full.",
+        "Approve it. The estimate is verified.",
+        "We suggest a payout based on the estimate.",
+        "Based on the evidence, deny this claim.",
+    ],
+)
+def test_a_model_answer_that_advises_a_decision_is_never_shown(app, advice):
+    model = RecordingAnswerer(_raw(answer=advice))
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=model)
+    result = assistant.ask("JVM-CL-260014", "What does the evidence say?")
+    assert model.calls, "the question itself was allowed through"
+    assert result.provider == "local-rules"
+    assert result.ai_not_used_reason == (
+        "the AI answer gave approve or deny advice, which is never shown"
+    )
+    assert advice not in result.answer
+    assert advice not in (result.fallback_reason or "")
+
+
+def test_advice_in_the_uncertainty_text_is_caught_too(app):
+    model = RecordingAnswerer(
+        _raw(answer="Wind began after 14:00.", uncertainty="It should be approved soon.")
+    )
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=model)
+    result = assistant.ask("JVM-CL-260014", "When did the wind begin?")
+    assert result.provider == "local-rules"
+
+
+@pytest.mark.parametrize(
+    "fact",
+    [
+        "The claim was approved on 3 March.",
+        "The adjuster denied it after review.",
+        "No payment has been recorded yet.",
+        "Whether to pay is the adjuster's decision.",
+        "Two verified evidence records are needed before decision review.",
+    ],
+)
+def test_facts_about_a_decision_are_still_shown(app, fact):
+    model = RecordingAnswerer(_raw(answer=fact))
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=model)
+    result = assistant.ask("JVM-CL-260014", "What is the claim status?")
+    assert result.provider == "bedrock"
+    assert result.answer == fact
+
+
+def test_redactor_removes_email_addresses_and_phone_numbers():
+    from app.modernization.claim_context import Redactor
+
+    redact = Redactor(holder_name="", property_address="")
+    text = redact(
+        "Email jo.smith@example.com or j_r+claims@mail.example.co.uk, call 555-201-7788, "
+        "(555) 201 7788 or +1 555.201.7788."
+    )
+    for leaked in ("jo.smith", "example.com", "j_r+claims", "201-7788", "201 7788", "201.7788"):
+        assert leaked not in text, leaked
+    assert text.count("[email address]") == 2
+    assert text.count("[phone number]") == 3
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        "JVM-CL-260014",
+        "JVM-EV-260042",
+        "JVM-HO-20481",
+        "2026-03-14",
+        "$4,800.00",
+        "5552017788",
+        "sha256 3f2a9c",
+    ],
+)
+def test_contact_patterns_leave_claim_ids_dates_and_money_alone(kept):
+    from app.modernization.claim_context import Redactor
+
+    assert Redactor(holder_name="", property_address="")(f"See {kept} here.") == f"See {kept} here."
+
+
+def test_typed_email_and_phone_never_reach_the_model_and_the_page_says_so(app, client):
+    model = RecordingAnswerer(_raw())
+    app.state.claim_assistant = ClaimAssistant(
+        app.state.repositories, mode="bedrock", answerer=model
+    )
+    choose_role(client, "eli.brooks")
+    page = client.get("/claims/JVM-CL-260014")
+    response = client.post(
+        "/claims/JVM-CL-260014/ask",
+        data={
+            "question": "Did bob@roofs.example or 555-201-7788 send the estimate?",
+            "csrf": csrf_from(page),
+        },
+    )
+    sent = model.calls[0][1]
+    assert "bob@roofs.example" not in sent and "555-201-7788" not in sent
+    assert "[email address]" in sent and "[phone number]" in sent
+    assert "Personal details removed from your question" in response.text
+
+
+def test_contact_details_in_evidence_text_never_reach_the_model(app, monkeypatch):
+    repositories = app.state.repositories
+    real_get_claim = repositories.get_claim
+
+    def claim_with_contact_details(claim_number):
+        claim = real_get_claim(claim_number)
+        first = dict(claim["evidence"][0])
+        first["body"] = f"{first['body']} Contractor: 555-201-7788, bob@roofs.example."
+        return {**claim, "evidence": [first, *claim["evidence"][1:]]}
+
+    monkeypatch.setattr(repositories, "get_claim", claim_with_contact_details)
+    model_input = build_claim_packet(repositories, "JVM-CL-260014").to_model_input()
+    assert "555-201-7788" not in model_input and "bob@roofs.example" not in model_input
+    assert "[phone number]" in model_input and "[email address]" in model_input

@@ -2,7 +2,8 @@
 
 Model inputs are built from an explicit allowlist. A field reaches the packet only if this
 module names it. Policyholder names, property addresses, loss locations and ``AS400-*`` case
-references never do, and free text is scrubbed for them as a second line of defence.
+references never do, and free text is scrubbed for them, and for email addresses and phone
+numbers, as a second line of defence.
 
 Coverage amounts come only from the claim's frozen snapshot, through ``app.legacy.coverage``.
 An unmigrated generation-1 limit is stated as unknown; it is never filled in from the current
@@ -26,6 +27,15 @@ LEGACY_UNKNOWN_REF = "AS400-000000"
 REDACTED_NAME = "[policyholder]"
 REDACTED_ADDRESS = "[property address]"
 REDACTED_REF = "[legacy case reference]"
+REDACTED_EMAIL = "[email address]"
+REDACTED_PHONE = "[phone number]"
+EMAIL_RE = re.compile(r"\b[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b", re.IGNORECASE)
+# North American numbers with separators or brackets: "555-201-7788", "(555) 201 7788",
+# "+1 555.201.7788". Digits must be grouped 3-3-4 with a separator, so claim numbers, dates,
+# money and checksums never match.
+PHONE_RE = re.compile(
+    r"(?<![\w-])(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?![\w-])"
+)
 
 CLAIM_FIELDS = (
     "claim_number",
@@ -116,6 +126,9 @@ class Redactor:
             return ""
         cleaned = LEGACY_REF_RE.sub(REDACTED_REF, text)
         cleaned = LEGACY_SYSTEM_RE.sub("legacy", cleaned)
+        # Contact details are removed for anyone, not only the policyholder.
+        cleaned = EMAIL_RE.sub(REDACTED_EMAIL, cleaned)
+        cleaned = PHONE_RE.sub(REDACTED_PHONE, cleaned)
         for value, replacement in self._exact:
             cleaned = re.sub(rf"\b{re.escape(value)}\b", replacement, cleaned, flags=re.IGNORECASE)
         return cleaned

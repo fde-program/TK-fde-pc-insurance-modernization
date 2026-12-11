@@ -52,8 +52,10 @@ def verbose() -> bool:
 
 
 def log_call_ok(model: str, response: dict, latency_ms: int) -> None:
-    meta = response.get("ResponseMetadata") or {}
-    usage = response.get("usage") or {}
+    meta = response.get("ResponseMetadata")
+    usage = response.get("usage")
+    meta = meta if isinstance(meta, dict) else {}
+    usage = usage if isinstance(usage, dict) else {}
     logger.info(
         "bedrock call OK http=%s model=%s stop=%s latency=%dms tokens in=%s out=%s "
         "cache_read=%s cache_write=%s request_id=%s",

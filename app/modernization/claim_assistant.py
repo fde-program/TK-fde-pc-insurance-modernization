@@ -66,6 +66,25 @@ DECISION_REQUEST_RE = re.compile(
     re.IGNORECASE,
 )
 
+# The same rule applied to what the model wrote: an answer that advises approving, denying,
+# paying or settling is never shown. Facts about a decision already made ("the claim was
+# approved on 3 March", "the adjuster denied it") do not match: only advice wording does.
+DECISION_ADVICE_RE = re.compile(
+    r"\b(recommend\w*|suggest\w*|advis\w*|propose\w*)\b.{0,40}"
+    r"\b(approv\w*|deny\w*|denial|reject\w*|pay(ing|ment|out)?|settl\w*)\b"
+    r"|\b(should|ought to|must|needs? to)\s+(now\s+)?(be\s+)?"
+    r"(approved|denied|rejected|paid|settled|approve|deny|reject|pay|settle)\b"
+    r"|^\s*(approve|deny|reject|pay|settle)\b"
+    r"|\b(approve|deny|reject|pay out|settle)\s+(it|this claim|the claim)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def gives_decision_advice(text: str) -> bool:
+    """True when model text advises a claim decision, which the page must never show."""
+
+    return bool(DECISION_ADVICE_RE.search(text))
+
 
 ANSWER_STATUSES = ("answered", "not_in_record")
 
@@ -158,6 +177,7 @@ REASON_UNUSABLE = "the AI service did not return a usable answer"
 REASON_BLOCKED = "the AI safety filter blocked this answer"
 REASON_UNSUPPORTED_FIGURE = "the AI answer gave an amount that is not in this claim's record"
 REASON_TOO_LARGE = "this claim's record is too long for the AI service"
+REASON_DECISION_ADVICE = "the AI answer gave approve or deny advice, which is never shown"
 
 _BEDROCK_BUSY_CODES = frozenset(
     {"ThrottlingException", "ServiceQuotaExceededException", "TooManyRequestsException"}
@@ -538,6 +558,12 @@ class BedrockAnswerer:
                 raise AnswererUnavailable(
                     f"Bedrock could not be reached ({type(exc).__name__}).", REASON_NO_RESPONSE
                 ) from exc
+            if not isinstance(response, dict):
+                # Not what botocore promises, but never trust the shape: fall back, do not crash.
+                model_log.logger.info("bedrock call returned a reply that was not an object")
+                raise AnswererUnavailable(
+                    "Bedrock returned a reply that was not an object.", REASON_UNUSABLE
+                )
             model_log.log_call_ok(self.model, response, _elapsed_ms(started))
             return response
         raise AssertionError("unreachable")  # pragma: no cover
@@ -549,12 +575,19 @@ class BedrockAnswerer:
             raise AnswererUnavailable("The model declined to answer.", REASON_BLOCKED)
         if stop_reason == "max_tokens":
             raise AnswererUnavailable("The model answer was cut off.")
-        blocks = response.get("output", {}).get("message", {}).get("content", [])
+        # Every layer is checked before it is read: an odd envelope (a null "output", a content
+        # list holding strings) is a handled schema miss, never an exception.
+        output = response.get("output")
+        message = output.get("message") if isinstance(output, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            raise SchemaMismatch("The model reply had no content list (unexpected reply shape).")
+        blocks = [block for block in content if isinstance(block, dict)]
         for block in blocks:
             tool_use = block.get("toolUse")
-            if tool_use and tool_use.get("name") == ANSWER_TOOL_NAME:
+            if isinstance(tool_use, dict) and tool_use.get("name") == ANSWER_TOOL_NAME:
                 return _raw_from_payload(tool_use.get("input"), "bedrock", self.model)
-        text = "".join(block.get("text", "") for block in blocks)
+        text = "".join(block["text"] for block in blocks if isinstance(block.get("text"), str))
         match = re.search(r"\{.*\}", text, re.DOTALL)
         if not match:
             raise SchemaMismatch("The model answer was not valid JSON (no JSON object found).")
@@ -814,7 +847,16 @@ class ClaimAssistant:
             try:
                 raw = primary.answer(packet, safe_question)
                 usage = raw.usage
-                if unsupported_figures(f"{raw.answer} {raw.uncertainty}", packet):
+                if gives_decision_advice(f"{raw.answer} {raw.uncertainty}"):
+                    # Checked on the way out as well as on the way in: the decision belongs to
+                    # the adjuster, whatever the question was. The advice itself is not repeated.
+                    raw = None
+                    fallback_reason = (
+                        "The model answer gave approve or deny advice. Local rules answered "
+                        "instead."
+                    )
+                    ai_not_used_reason = REASON_DECISION_ADVICE
+                elif unsupported_figures(f"{raw.answer} {raw.uncertainty}", packet):
                     # Never show an amount the record does not hold; the figure itself is not
                     # repeated in the reason, which reaches the page footer.
                     raw = None
