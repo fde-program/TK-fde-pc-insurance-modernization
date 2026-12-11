@@ -93,3 +93,15 @@ def test_example_is_committed_and_env_is_ignored():
         check=False,
     )
     assert kept.returncode == 1
+
+
+def test_show_config_reports_the_key_only_as_present(clean_env):
+    from scripts.show_config import describe
+
+    fake_key = "test-only-not-a-real-key-123"
+    clean_env.setenv("AWS_BEARER_TOKEN_BEDROCK", fake_key)
+    clean_env.setenv("LOSS_DESK_ASSISTANT", "bedrock")
+    output = "\n".join(describe())
+    assert fake_key not in output
+    assert "Bedrock API key:    set (hidden)" in output
+    assert "answers come from Amazon Bedrock" in output

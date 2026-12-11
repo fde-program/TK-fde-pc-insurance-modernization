@@ -16,9 +16,13 @@ from app.modernization.claim_assistant import (
     bedrock_guardrail_from_env,
 )
 
+# Credentials are only ever checked for presence: their values are never read into this
+# script, so nothing printed below can carry one.
+_BEDROCK_KEY_VAR = "AWS_BEARER_TOKEN_BEDROCK"
 
-def _secret(name: str) -> str:
-    return "set (hidden)" if os.getenv(name) else "not set"
+
+def _is_present(name: str) -> bool:
+    return bool(os.environ.get(name, "").strip())
 
 
 def describe() -> list[str]:
@@ -36,6 +40,7 @@ def describe() -> list[str]:
         verdict = "will try Bedrock but no AWS credentials are set, so every answer falls back"
     else:
         verdict = "no AWS credentials, so local rules answer"
+    key_present = _is_present(_BEDROCK_KEY_VAR)
     guardrail = bedrock_guardrail_from_env()
     region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "not set"
     guardrail_note = (
@@ -54,7 +59,7 @@ def describe() -> list[str]:
         f"assistant mode:     {mode}",
         f"model:              {settings.assistant_model or NOVA_LITE_MODEL}",
         f"AWS region:         {region}",
-        f"Bedrock API key:    {_secret('AWS_BEARER_TOKEN_BEDROCK')}",
+        "Bedrock API key:    " + ("set (hidden)" if key_present else "not set"),
         f"guardrail:          {guardrail_note}",
         f"=> {verdict}",
     ]
