@@ -44,7 +44,10 @@ MODES = ("auto", "bedrock", "local", "off")
 DECISION_REQUEST_RE = re.compile(
     r"\b(should|recommend\w*|advise|ought|would you|can we|do we|is it ok to)\b.{0,60}"
     r"\b(approv\w*|deny|denied|denial|pay|payout|settle\w*|reject\w*|accept\w*)\b"
-    r"|\b(approve|deny|reject|pay out|settle)\s+(it|this|the claim|claim)\b",
+    r"|\b(approve|deny|reject|pay out|settle)\s+(it|this|the claim|claim)\b"
+    # Payment advice ("should this be paid?", "do you recommend payment?"). Only after an
+    # advice word, so "can we see the payment history?" is still answered.
+    r"|\b(should|recommend\w*|advise|ought)\b.{0,60}\b(paid|payments?|payable)\b",
     re.IGNORECASE,
 )
 

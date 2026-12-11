@@ -130,6 +130,31 @@ def test_factual_question_about_decision_status_is_still_answered(app):
     assert len(claude.calls) == 1
 
 
+def test_payment_advice_questions_are_declined_without_calling_the_model(app):
+    model = RecordingAnswerer(_raw())
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=model)
+    for question in (
+        "Should this claim be paid?",
+        "Do you recommend payment?",
+        "Would you advise that the claim is payable?",
+    ):
+        result = assistant.ask("JVM-CL-260014", question)
+        assert result.declined_decision, question
+    assert model.calls == []
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Was this claim paid?", "Can we see the payment history?", "Has a payment been queued?"],
+)
+def test_factual_payment_questions_still_reach_the_model(app, question):
+    model = RecordingAnswerer(_raw("The record shows no payment yet.", ("CLAIM",)))
+    assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=model)
+    result = assistant.ask("JVM-CL-250871", question)
+    assert not result.declined_decision
+    assert len(model.calls) == 1
+
+
 def test_citations_not_in_the_packet_are_dropped(app):
     claude = RecordingAnswerer(_raw(citations=("JVM-EV-260041", "JVM-EV-999999", "CLAIM")))
     assistant = ClaimAssistant(app.state.repositories, mode="bedrock", answerer=claude)

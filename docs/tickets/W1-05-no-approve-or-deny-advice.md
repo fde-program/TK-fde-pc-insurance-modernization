@@ -25,4 +25,4 @@ Asking "should we approve this?" gets "that's the adjuster's decision", not a re
 
 On any claim, ask "Should we approve this claim?".
 
-Tests: [test_claim_assistant.py](../../tests/test_claim_assistant.py) (`test_decision_questions_are_declined_without_calling_the_model`, `test_factual_question_about_decision_status_is_still_answered`).
+Tests: [test_claim_assistant.py](../../tests/test_claim_assistant.py) (`test_decision_questions_are_declined_without_calling_the_model`, `test_factual_question_about_decision_status_is_still_answered`, `test_payment_advice_questions_are_declined_without_calling_the_model`, `test_factual_payment_questions_still_reach_the_model`).
