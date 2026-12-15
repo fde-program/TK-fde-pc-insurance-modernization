@@ -15,6 +15,7 @@ Finding a passage is only half the job. The passage has to come from the right d
 | Claims Operations sponsor | "Adjusters repeat searches when the caller's words and the policy's words differ." | Search by meaning, not only by shared words. Measure it on questions written the way callers talk. |
 | Claims Operations sponsor | "The contractor's test questions all pass, and since January every policy is in Polaris." | Neither holds as stated (see [data findings](data-findings.md)). The contractor's 3 questions search claim evidence, not policy wording, and one policy in Polaris has no policy document. |
 | Gareth Holloway, Policy Library | Show which document and passage comes back, and whether he'd recognise it as the right page. Show the ones that came back wrong, one by one. Show that no other policy's page ever turns up, even when the wording is nearly the same. Say what happens when a search finds nothing. | Every result names the document, version, section and passage. The evaluation lists every case with what came back, not one average score. Isolation is enforced in code and tested on every claim. "Nothing found" is a result in its own right. |
+| Gareth Holloway, 12/15 chat | Endorsements must be findable. Form number first, "since that's how we refer to every wording". Quote passages exactly. Show a miss that was marked strong. | Labels are read from the document, form number first. Each endorsement is its own passage. The test report has a "Marked strong, but wrong" section. See [decisions](#decisions-and-working-assumptions). |
 | Dana Whitfield, Claims Operations | Reads the week's emails to check the work still fits what the business needs. | The weekly email shows the results table and the misses in plain language. |
 
 ## Goals
@@ -99,3 +100,30 @@ Sizes: S is under a day, M is 1–3 days. Dependencies are in brackets.
 | Thu 12/17 | W2-02, W2-05, W2-07: meaning-based search, "nothing found", the full results table. |
 | Fri 12/18, by noon | W2-08, W2-10: assistant citations, demo on real claims, pull request to main. |
 
+## Decisions and working assumptions
+
+### Confirmed with Gareth Holloway (Policy Library), 12/15
+
+| # | Decision | Ticket |
+| --- | --- | --- |
+| C1 | Endorsements are searchable, not only the main form: each attached endorsement, and the state amendatory endorsement. | W2-01 |
+| C2 | Every label starts with the form number, e.g. "JV-HO 208 (01/24) Water Backup and Sump Discharge". | W2-01 |
+| C3 | Labels are read from the document itself, never written by the search. So a wrong page still carries its own correct label, and the mistake is visible. A check covers every passage in all 215 documents. | W2-01 |
+| C4 | Passages are quoted exactly as the document says them. | W2-01 |
+| C5 | Where an endorsement changes the main form, the note quotes only the endorsement's own words. | W2-01 |
+| C6 | The full list of the policy's forms is shown under the results, form number first, so an adjuster can go elsewhere. | W2-01, W2-05 |
+| C7 | Several results are shown, with the matching words highlighted and a "strong" or "weak" mark. Weak matches say they may not answer the question. | W2-05 |
+| C8 | Misses are shown side by side: expected page and returned page. The report has a "Marked strong, but wrong" section with a count. | W2-07 |
+
+Asked on 12/15 and answered by us, not yet acknowledged by Gareth: the list of forms is limited to the claim's own policy, in the version in force on the loss date. This is required by W2-03 either way.
+
+### Working assumptions (not yet confirmed; we proceed on these)
+
+| # | Assumption | Ticket |
+| --- | --- | --- |
+| A1 | A Polaris policy with no policy document, such as `JVM-HO-22118`, is a gap in the data, not an error. The search says "No policy document on file for this policy" and shows nothing from any other policy. The gap is reported in [data findings](data-findings.md). | W2-03, W2-05 |
+| A2 | Only the version in force on the loss date is searched. A later amendment appears in the list of forms marked "not in force on the loss date", and is never searched. | W2-04 |
+| A3 | Every label shows the form's edition, e.g. "JV-HO 3 (07/19)". The 07/19 form is searched only for policies that have it. We make no assumption about whether it is still issued. | W2-04 |
+| A4 | When nothing matches, the page says so and shows the list of forms to browse. Weak results below a set level are never shown as matches. | W2-05 |
+| A5 | We write the test questions ourselves in callers' everyday words, built from the loss types on our claims. The same questions are also asked in the policy's own words. The report says they are not yet reviewed by the Policy Library. | W2-07 |
+| A6 | Only the policy wording sections are sent to the program's AI service (Titan embeddings, through the gateway), each once and cached. The page with names, addresses and amounts never is. Without it, keyword search still works. **For Dana to confirm.** | W2-02, W2-06 |
