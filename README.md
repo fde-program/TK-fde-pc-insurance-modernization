@@ -121,5 +121,6 @@ SQLite is not PostgreSQL. The keyword retriever is not semantic retrieval. The r
 - [Engineering evidence handoff](docs/handoff.md)
 - [Architecture decisions](docs/adr/0001-modular-monolith.md)
 - [Week 1: claim assistant demo, system assessment and next-step spec](docs/week-1/README.md)
+- [Week 2: policy wording search, spec and tickets](docs/week-2/spec.md) · [data findings](docs/week-2/data-findings.md) · [tickets](docs/tickets/README.md)
 
 No credential, production URL, model response, or customer record is committed.
