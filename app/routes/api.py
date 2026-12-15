@@ -59,3 +59,11 @@ def relationships(request: Request):
         "mode": "relational-export-not-neo4j",
         **relationship_export(request.app.state.repositories),
     }
+
+
+@router.get("/assistant/usage")
+def assistant_usage(request: Request):
+    """Token spend for the claim assistant per feature, per user and per run. Counts only."""
+
+    require_permission(request, Permission.VIEW_SYSTEM)
+    return request.app.state.claim_assistant.ledger.summary()

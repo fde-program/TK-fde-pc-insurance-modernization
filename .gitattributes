@@ -1,0 +1,9 @@
+# handoff/payments-insurance-evidence.json pins these files by sha256 of their committed bytes
+# (LF). Keep them LF in every checkout, including Windows with core.autocrlf=true, so
+# tests/test_handoff.py checks the same bytes everywhere.
+handoff/*.json text eol=lf
+docs/adr/*.md text eol=lf
+tests/test_modernization_baseline.py text eol=lf
+tests/test_security.py text eol=lf
+tests/test_fnol_v1.py text eol=lf
+tests/test_outbox.py text eol=lf
