@@ -16,6 +16,7 @@ Claims Operations asked to see "something quick": give an AI a claim and its pol
 - The model answers through one `Answerer` interface with a fixed `answer`, `citations` and `uncertainty` format. The code keeps only citations that exist in the packet.
   - **Default (amended 2026-12-09):** Amazon Nova Lite (`us.amazon.nova-lite-v1:0`) on Amazon Bedrock through the Converse API, with a forced answer tool. Credentials and region come from the environment only.
   - **Amended 2026-12-10:** the Claude API path was removed. Amazon Bedrock is the only model provider; `LOSS_DESK_MODEL` can name another Bedrock model.
+  - **Amended 2026-12-15:** Claude Haiku through the FDE program gateway is added as a second provider, chosen first in `auto` mode. See [ADR 0007](0007-fde-gateway-claude-haiku.md).
 - A deterministic `LocalAnswerer` handles missing credentials, API errors, refusals and timeouts. `LOSS_DESK_ASSISTANT=off` removes the feature.
 - Decision-seeking questions are declined before any model call.
 - The UI is one CSRF-protected `POST /claims/<n>/ask` that renders the answer in place and stores nothing.

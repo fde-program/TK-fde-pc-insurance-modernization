@@ -62,6 +62,21 @@ def bedrock_usage(response: dict) -> TokenUsage:
     )
 
 
+def gateway_usage(response: object) -> TokenUsage:
+    """Read an Anthropic Messages ``usage`` object (the FDE gateway). Missing fields count as zero.
+
+    As on Bedrock, ``input_tokens`` excludes the cached tokens, which are counted separately.
+    """
+
+    usage = getattr(response, "usage", None)
+    return TokenUsage(
+        input_tokens=_count(getattr(usage, "input_tokens", 0)),
+        output_tokens=_count(getattr(usage, "output_tokens", 0)),
+        cache_read_tokens=_count(getattr(usage, "cache_read_input_tokens", 0)),
+        cache_write_tokens=_count(getattr(usage, "cache_creation_input_tokens", 0)),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class UsageRecord:
     feature: str

@@ -1,7 +1,8 @@
 """Run the Week 1 claim-assistant demo and write a Markdown transcript.
 
 Usage:
-    uv run python -m scripts.ask_claims                 # Bedrock if credentials exist, else local
+    uv run python -m scripts.ask_claims                 # gateway or Bedrock if set up, else local
+    uv run python -m scripts.ask_claims --mode gateway --out docs/week-1/demo-transcript-haiku.md
     uv run python -m scripts.ask_claims --mode local    # no network
     uv run python -m scripts.ask_claims --mode bedrock --out docs/week-1/demo-transcript-nova.md
 
@@ -135,6 +136,7 @@ def main() -> None:
             repositories,
             mode=args.mode,
             model=env_settings.assistant_model,
+            gateway_model=env_settings.gateway_model,
         )
         transcript = build_transcript(repositories, assistant)
     args.out.parent.mkdir(parents=True, exist_ok=True)

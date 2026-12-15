@@ -191,6 +191,7 @@ def main() -> None:
             Repositories(database_path),
             mode=args.mode,
             model=settings.assistant_model,
+            gateway_model=settings.gateway_model,
         )
         results = run_cases(assistant, database_path, load_cases(args.cases), args.repeat)
     print(summarise(results, args.mode))

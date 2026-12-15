@@ -422,6 +422,9 @@ def test_unknown_mode_is_rejected(app):
 
 
 def test_settings_read_mode_and_model_from_env(monkeypatch):
+    # Its own fake key and region, so the developer's real .env cannot change the outcome.
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-only-not-a-real-key")
+    monkeypatch.setenv("AWS_REGION", "us-west-2")
     monkeypatch.setenv("LOSS_DESK_ASSISTANT", "bedrock")
     monkeypatch.setenv("LOSS_DESK_MODEL", "us.amazon.nova-pro-v1:0")
     settings = Settings.from_env(env_file=None)
