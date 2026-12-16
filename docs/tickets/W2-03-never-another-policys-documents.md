@@ -1,6 +1,6 @@
 # W2-03 · Never another policy's documents
 
-**Status:** Proposed · **For:** Policy Library, compliance · **Size:** S · **Depends on:** W2-01
+**Status:** Approved by Tomás Reyes, 12/15 · **For:** Policy Library, compliance · **Size:** S · **Depends on:** W2-01
 
 ## Who it helps
 

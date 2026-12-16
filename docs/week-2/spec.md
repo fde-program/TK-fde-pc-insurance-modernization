@@ -114,6 +114,7 @@ Sizes: S is under a day, M is 1–3 days. Dependencies are in brackets.
 | C6 | The full list of the policy's forms is shown under the results, form number first, so an adjuster can go elsewhere. | W2-01, W2-05 |
 | C7 | Several results are shown, with the matching words highlighted and a "strong" or "weak" mark. Weak matches say they may not answer the question. | W2-05 |
 | C8 | Misses are shown side by side: expected page and returned page. The report has a "Marked strong, but wrong" section with a count. | W2-07 |
+| C9 | Only the version in force on the loss date is searched. A later amendment appears in the list of forms marked "not in force on the loss date" and is never searched. Tested with the two amendments that add the water backup endorsement mid-term. | W2-04 |
 
 Asked on 12/15 and answered by us, not yet acknowledged by Gareth: the list of forms is limited to the claim's own policy, in the version in force on the loss date. This is required by W2-03 either way.
 
@@ -122,7 +123,6 @@ Asked on 12/15 and answered by us, not yet acknowledged by Gareth: the list of f
 | # | Assumption | Ticket |
 | --- | --- | --- |
 | A1 | A Polaris policy with no policy document, such as `JVM-HO-22118`, is a gap in the data, not an error. The search says "No policy document on file for this policy" and shows nothing from any other policy. The gap is reported in [data findings](data-findings.md). | W2-03, W2-05 |
-| A2 | Only the version in force on the loss date is searched. A later amendment appears in the list of forms marked "not in force on the loss date", and is never searched. | W2-04 |
 | A3 | Every label shows the form's edition, e.g. "JV-HO 3 (07/19)". The 07/19 form is searched only for policies that have it. We make no assumption about whether it is still issued. | W2-04 |
 | A4 | When nothing matches, the page says so and shows the list of forms to browse. Weak results below a set level are never shown as matches. | W2-05 |
 | A5 | We write the test questions ourselves in callers' everyday words, built from the loss types on our claims. The same questions are also asked in the policy's own words. The report says they are not yet reviewed by the Policy Library. | W2-07 |

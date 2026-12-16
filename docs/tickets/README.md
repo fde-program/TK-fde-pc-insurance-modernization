@@ -8,11 +8,11 @@ Spec and user stories: [Week 2 spec](../week-2/spec.md). What we found in the da
 
 | Ticket | For | Size | Status |
 | --- | --- | --- | --- |
-| [W2-01 · Search this claim's policy](W2-01-search-this-claims-policy.md) | Adjusters | M | Proposed |
-| [W2-02 · Find it in the caller's words](W2-02-find-it-in-the-callers-words.md) | Adjusters | M | Proposed |
-| [W2-03 · Never another policy's documents](W2-03-never-another-policys-documents.md) | Policy Library, compliance | S | Proposed |
-| [W2-04 · The version in force on the loss date](W2-04-the-version-in-force-on-the-loss-date.md) | Adjusters | S | Proposed |
-| [W2-05 · Say when nothing is found](W2-05-say-when-nothing-is-found.md) | Adjusters | S | Proposed |
+| [W2-01 · Search this claim's policy](W2-01-search-this-claims-policy.md) | Adjusters | M | Approved |
+| [W2-02 · Find it in the caller's words](W2-02-find-it-in-the-callers-words.md) | Adjusters | M | Approved |
+| [W2-03 · Never another policy's documents](W2-03-never-another-policys-documents.md) | Policy Library, compliance | S | Approved |
+| [W2-04 · The version in force on the loss date](W2-04-the-version-in-force-on-the-loss-date.md) | Adjusters | S | Approved |
+| [W2-05 · Say when nothing is found](W2-05-say-when-nothing-is-found.md) | Adjusters | S | Approved |
 | [W2-06 · Keep names and addresses out of the search](W2-06-keep-names-and-addresses-out-of-the-search.md) | Policyholders, compliance | S | Proposed |
 | [W2-07 · Our own test questions, with every miss shown](W2-07-our-own-test-questions-with-every-miss-shown.md) | Policy Library, Claims Operations | M | Proposed |
 | [W2-08 · Answers cite the exact policy passage](W2-08-answers-cite-the-exact-policy-passage.md) | Supervisors, adjusters | M | Proposed |

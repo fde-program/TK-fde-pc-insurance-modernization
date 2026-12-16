@@ -1,6 +1,6 @@
 # W2-02 · Find it in the caller's words
 
-**Status:** Proposed · **For:** the desk (adjusters) · **Size:** M · **Depends on:** W2-01
+**Status:** Approved by Tomás Reyes, 12/15 · **For:** the desk (adjusters) · **Size:** M · **Depends on:** W2-01
 
 ## Who it helps
 

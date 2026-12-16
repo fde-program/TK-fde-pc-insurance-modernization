@@ -1,6 +1,6 @@
 # W2-01 · Search this claim's policy
 
-**Status:** Proposed · **For:** the desk (adjusters) · **Size:** M
+**Status:** Approved by Tomás Reyes, 12/15 · **For:** the desk (adjusters) · **Size:** M
 
 ## Who it helps
 

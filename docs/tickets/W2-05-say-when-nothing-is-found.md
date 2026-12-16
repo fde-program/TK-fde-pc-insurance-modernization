@@ -1,6 +1,6 @@
 # W2-05 · Say when nothing is found
 
-**Status:** Proposed · **For:** the desk (adjusters) · **Size:** S · **Depends on:** W2-02
+**Status:** Approved by Tomás Reyes, 12/15 · **For:** the desk (adjusters) · **Size:** S · **Depends on:** W2-02
 
 ## Who it helps
 
