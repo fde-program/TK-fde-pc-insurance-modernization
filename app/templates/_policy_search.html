@@ -1,0 +1,63 @@
+{#- Search this claim's policy (Week 2, W2-01/03/04/06). Read-only; consumes the route's PolicySearchResult. -#}
+{% macro passage_text(lines) -%}
+<div class="passage-text">{% for line in lines %}<p>{% if line.prefix %}<span class="passage-prefix">{{ line.prefix }}</span> {% endif %}{% for s in line.segments %}{% if s.strong %}<strong>{% endif %}{% if s.mark %}<mark>{{ s.text }}</mark>{% else %}{{ s.text }}{% endif %}{% if s.strong %}</strong>{% endif %}{% endfor %}</p>{% endfor %}</div>
+{%- endmacro %}
+<section class="policy-search" id="policy" aria-labelledby="policy-search-title" data-policy-search>
+  <div class="section-heading">
+    <div>
+      <h2 id="policy-search-title">Search this claim's policy</h2>
+      <p>Searches only the wording of <code>{{ claim.policy_number }}</code> that was in force on the loss date, {{ claim.incident_date }}. Passages are quoted exactly as the policy document says them; matching words are highlighted. Searching changes nothing.</p>
+    </div>
+  </div>
+  {% if policy.document %}
+  <form class="assistant-form" action="/claims/{{ claim.claim_number }}/policy-search#policy" method="post" data-progressive-form>
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <div class="field field--grow"><label for="policy-query">What are you looking for?</label><input id="policy-query" name="query" required maxlength="300" value="{{ policy.query }}" placeholder="A tree branch fell on the garage"><small>Names, addresses, legacy case references, email addresses and phone numbers are removed before searching. Searches are not stored.</small></div>
+    <button type="submit" class="button button--secondary">Search</button>
+  </form>
+  <p class="policy-doc" data-policy-document>Policy document <code>{{ policy.document.doc_id }}</code>, in force from {{ policy.document.effective_from.strftime('%m/%d/%Y') }}{% if policy.document.replaces %}, amending <code>{{ policy.document.replaces }}</code>{% endif %}.</p>
+  {% endif %}
+  {% if policy_search_error %}<p class="constraint-note constraint-note--warning">{{ policy_search_error }}</p>{% endif %}
+  {% if policy.status == 'no_document' %}
+  <p class="constraint-note constraint-note--warning" data-no-document>No policy document on file for this policy. Nothing from any other policy is shown.</p>
+  {% endif %}
+  {% if policy.query_redacted %}<p class="constraint-note" data-query-redacted>Personal details removed from your search: a policyholder name, property address, legacy case reference, email address or phone number was replaced with a placeholder before searching.</p>{% endif %}
+  {% if policy.status == 'no_match' %}
+  <p class="constraint-note" data-no-match>No passage in this policy matches your search. Browse the policy's forms below.</p>
+  {% endif %}
+  {% if policy.hits %}
+  <ol class="policy-results" aria-label="Matching passages">
+    {% for hit in policy.hits %}
+    <li class="policy-hit" data-passage-id="{{ hit.passage.passage_id }}">
+      <p class="policy-hit__label"><strong>{{ hit.passage.label }}</strong></p>
+      <p class="policy-hit__source"><code>{{ hit.passage.doc_id }}</code>, in force from {{ policy.document.effective_from.strftime('%m/%d/%Y') }}</p>
+      {{ passage_text(hit.lines) }}
+      {% if hit.passage.note %}<p class="policy-hit__note">Changes the main form, in the endorsement's words: “{{ hit.passage.note }}”</p>{% endif %}
+      <p class="policy-hit__meta">Found by {{ hit.method }} search</p>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  {% if policy.document %}
+  <div class="policy-forms" data-policy-forms>
+    <h3>This policy's forms and sections</h3>
+    <ul>
+      {% for form in policy.document.forms %}
+      <li><strong>{{ form }}</strong>
+        <ul>
+          {% for passage in policy.passages if passage.form == form %}
+          <li><details id="{{ passage.anchor }}"><summary>{{ passage.label }}</summary>{{ passage_text(passage.lines) }}</details></li>
+          {% endfor %}
+        </ul>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if policy.later %}
+    <h3>Not in force on the loss date</h3>
+    <ul data-not-in-force>
+      {% for later in policy.later %}<li><code>{{ later.doc_id }}</code>, from {{ later.effective_from.strftime('%m/%d/%Y') }}. Not in force on the loss date, so it is never searched.</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>

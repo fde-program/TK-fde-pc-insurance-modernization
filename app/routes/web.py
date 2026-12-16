@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, HTTPException, Request, status
@@ -15,6 +16,8 @@ from app.auth import (
 )
 from app.domain import ClaimStatus, DomainError, EvidenceStatus, Permission
 from app.legacy.coverage import coverage_view
+from app.modernization.claim_context import Redactor
+from app.modernization.policy_search import PolicySearchResult
 from app.routes.context import page_context
 
 router = APIRouter()
@@ -196,10 +199,56 @@ def ask_about_claim(
     return _render_claim(request, claim_number, assistant_answer=answer)
 
 
+@router.post("/claims/{claim_number}/policy-search", response_class=HTMLResponse)
+def search_claim_policy(
+    request: Request,
+    claim_number: str,
+    query: str = Form(...),
+    csrf: str = Form(...),
+):
+    """Read-only: searches this claim's own policy wording and changes nothing.
+
+    The search text is redacted first, rendered once, and never stored or logged.
+    """
+
+    actor = require_permission(request, Permission.VIEW_CLAIM)
+    verify_csrf(request.app.state.settings.session_secret, actor.id, csrf)
+    claim = request.app.state.repositories.get_claim(claim_number)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    if not query.strip():
+        return _render_claim(
+            request, claim_number, policy_search_error="Type what you are looking for first."
+        )
+    return _render_claim(request, claim_number, policy_result=_search_policy(request, claim, query))
+
+
+def _loss_date(claim) -> date | None:
+    try:
+        return date.fromisoformat(claim["incident_date"])
+    except (TypeError, ValueError):
+        return None
+
+
+def _search_policy(request: Request, claim, query: str | None = None) -> PolicySearchResult:
+    search = request.app.state.policy_search
+    loss_date = _loss_date(claim)
+    if loss_date is None:
+        return PolicySearchResult(status="no_document")
+    if query is None:
+        return search.context(claim["policy_number"], loss_date)
+    redact = Redactor(
+        holder_name=claim.get("holder_name") or "",
+        property_address=claim.get("property_address") or "",
+    )
+    return search.search(claim["policy_number"], loss_date, query, redact=redact)
+
+
 def _render_claim(request: Request, claim_number: str, **extra):
     claim = request.app.state.repositories.get_claim(claim_number)
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found.")
+    policy_result = extra.get("policy_result") or _search_policy(request, claim)
     current = ClaimStatus(claim["status"])
     transitions = [item.value for item in request.app.state.allowed_transitions[current]]
     snapshot_view = coverage_view(claim["coverage_snapshot"])
@@ -221,6 +270,8 @@ def _render_claim(request: Request, claim_number: str, **extra):
             assistant_enabled=request.app.state.claim_assistant.enabled,
             assistant_answer=extra.get("assistant_answer"),
             assistant_error=extra.get("assistant_error", ""),
+            policy=policy_result,
+            policy_search_error=extra.get("policy_search_error", ""),
         ),
     )
 

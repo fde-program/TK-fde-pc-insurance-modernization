@@ -29,6 +29,11 @@ _PERIOD_RE = re.compile(
 )
 _REPLACES_RE = re.compile(r"^- \*\*Replaces:\*\* (?P<doc_id>JVM-DOC-[A-Z0-9-]+)", re.MULTILINE)
 _EFFECTIVE_RE = re.compile(r"effective (?P<date>\d{2}/\d{2}/\d{4})")
+_POLICY_FORM_RE = re.compile(r"^\| Policy form \| (?P<form>[^|]+?) \|", re.MULTILINE)
+# A form line in the declarations' forms list, e.g. "- JV-HO 208 (01/24) Water Backup and ...".
+# Indented sub-bullets (limits) and plain-language notes are not forms and are skipped.
+_FORM_LINE_RE = re.compile(r"^- (?P<form>JV-[A-Z]{2} [A-Z0-9 ]+? \(\d{2}/\d{2}\) .+?)\s*$")
+_FORMS_HEADING = "### Forms and endorsements"
 _WORDING_HEADING = "## Policy wording"
 
 
@@ -48,6 +53,9 @@ class PolicyDocument:
     effective_from: date
     replaces: str | None
     sections: tuple[PolicySection, ...]
+    # Form numbers and names only, read from the declarations. No names, addresses or amounts.
+    policy_form: str = ""
+    forms: tuple[str, ...] = ()
 
 
 def _us_date(value: str) -> date:
@@ -72,6 +80,19 @@ def _wording_sections(doc_id: str, text: str) -> tuple[PolicySection, ...]:
     return tuple(sections)
 
 
+def _forms_list(text: str) -> tuple[str, ...]:
+    declarations, _, _ = text.partition(_WORDING_HEADING)
+    _, marker, block = declarations.partition(_FORMS_HEADING)
+    if not marker:
+        return ()
+    forms = []
+    for line in block.splitlines():
+        match = _FORM_LINE_RE.match(line)
+        if match:
+            forms.append(match["form"])
+    return tuple(forms)
+
+
 def parse_policy_document(text: str) -> PolicyDocument | None:
     doc_id = _DOC_ID_RE.search(text)
     policy = _POLICY_RE.search(text)
@@ -79,6 +100,7 @@ def parse_policy_document(text: str) -> PolicyDocument | None:
     if not (doc_id and policy and period):
         return None
     term_start = _us_date(period["start"])
+    policy_form = _POLICY_FORM_RE.search(text)
     replaces = _REPLACES_RE.search(text)
     effective_from = term_start
     if replaces:
@@ -93,11 +115,13 @@ def parse_policy_document(text: str) -> PolicyDocument | None:
         effective_from=effective_from,
         replaces=replaces["doc_id"] if replaces else None,
         sections=_wording_sections(doc_id["doc_id"], text),
+        policy_form=policy_form["form"].strip() if policy_form else "",
+        forms=_forms_list(text),
     )
 
 
 @lru_cache(maxsize=4)
-def _load_documents(root: Path) -> tuple[PolicyDocument, ...]:
+def load_documents(root: Path) -> tuple[PolicyDocument, ...]:
     documents = []
     for path in sorted(root.rglob("JVM-DOC-*.md")):
         parsed = parse_policy_document(path.read_text(encoding="utf-8"))
@@ -117,7 +141,7 @@ def document_for_loss(
 
     candidates = [
         document
-        for document in _load_documents(root)
+        for document in load_documents(root)
         if document.policy_number == policy_number
         and document.term_start <= loss_date <= document.term_end
         and document.effective_from <= loss_date
@@ -125,3 +149,26 @@ def document_for_loss(
     if not candidates:
         return None
     return max(candidates, key=lambda document: (document.effective_from, document.doc_id))
+
+
+def later_versions(
+    document: PolicyDocument, *, root: Path = POLICY_DOCUMENTS_DIR
+) -> tuple[PolicyDocument, ...]:
+    """Versions of the same policy term that take effect after ``document``.
+
+    They exist, but they were not in force on a loss date that selected ``document``: the page
+    lists them as "not in force on the loss date" and they are never searched.
+    """
+
+    return tuple(
+        sorted(
+            (
+                other
+                for other in load_documents(root)
+                if other.policy_number == document.policy_number
+                and other.term_start == document.term_start
+                and other.effective_from > document.effective_from
+            ),
+            key=lambda other: (other.effective_from, other.doc_id),
+        )
+    )
