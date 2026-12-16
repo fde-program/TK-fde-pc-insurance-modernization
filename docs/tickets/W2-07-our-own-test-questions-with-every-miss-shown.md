@@ -16,7 +16,7 @@ A report, run with one command, that lists every test question:
 
 - the claim and the question as a caller would say it
 - the passage that should come back
-- what came back from keyword, meaning and combined search, marked right, wrong or missing
+- what came back from keyword, meaning and combined search, and combined with re-ranking on, marked right, wrong or missing
 
 **Every miss is shown side by side:** the page that should have come back next to the page that did. Both are labelled form number first and quoted exactly from the documents.
 
@@ -33,10 +33,11 @@ Totals come after the list, never instead of it.
 - [ ] Each question names the expected passage id and any passages that must never come back.
 - [ ] The report shows every case side by side, then the "Marked strong, but wrong" section.
 - [ ] Then the totals per method: found first, found in the top 3, wrong document (must be zero), honest "nothing found", and strong-but-wrong.
-- [ ] The report states the levels used for strong and weak (W2-05).
+- [ ] The report states the levels used for strong and weak (W2-05), separately for re-ranking off and on.
+- [ ] Re-ranking off and on are compared side by side for every question, with a list of the misses re-ranking fixed and any it caused.
 - [ ] The report says the questions have not yet been reviewed by the Policy Library, until they are.
 - [ ] The contractor's 3 cases also run, labelled as evidence tests.
-- [ ] It runs offline with keyword search. Meaning-based search runs only when asked for, because it uses the gateway.
+- [ ] It runs offline with keyword search. Meaning-based search and re-ranking run only when asked for, because they use the gateway.
 
 Confirmed with Gareth Holloway on 12/15: misses side by side, and a section showing misses marked strong.
 
