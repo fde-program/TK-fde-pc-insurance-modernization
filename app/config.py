@@ -8,6 +8,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = PROJECT_ROOT / ".env"
 
 ASSISTANT_MODES = ("auto", "gateway", "bedrock", "local", "off")
+# Policy search (W2-02): search by meaning with Titan ("auto" = when set up), and re-ranking.
+POLICY_MEANING_MODES = ("auto", "off")
+POLICY_RERANK_MODES = ("off", "on")
 MODEL_LOG_LEVELS = ("off", "on", "verbose")
 # Any one of these is enough for boto3 to find AWS credentials for Bedrock.
 BEDROCK_CREDENTIAL_VARS = ("AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_PROFILE")
@@ -55,6 +58,13 @@ def load_env_file(path: Path | None = ENV_FILE) -> list[str]:
             os.environ[name] = value
             loaded.append(name)
     return loaded
+
+
+def _choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
+    value = os.getenv(name, default).strip().lower() or default
+    if value not in allowed:
+        raise ValueError(f"{name}={value!r} is not valid; use one of {allowed}.")
+    return value
 
 
 def _flag(name: str, default: str) -> bool:
@@ -152,6 +162,10 @@ class Settings:
     # Bedrock read timeout per call, and the room reserved for the answer.
     model_timeout_seconds: float = DEFAULT_MODEL_TIMEOUT_SECONDS
     model_max_tokens: int = DEFAULT_MODEL_MAX_TOKENS
+    # Policy search by meaning (Titan through the gateway's Bedrock route) and Haiku re-ranking.
+    # The dataclass defaults are off so tests never call a model; from_env reads .env.
+    policy_meaning: str = "off"
+    policy_rerank: str = "off"
 
     @classmethod
     def from_env(cls, env_file: Path | None = ENV_FILE) -> Settings:
@@ -168,6 +182,8 @@ class Settings:
             raise ValueError(
                 f"LOSS_DESK_MODEL_LOG={model_log!r} is not valid; use one of {MODEL_LOG_LEVELS}."
             )
+        policy_meaning = _choice("LOSS_DESK_POLICY_MEANING", "auto", POLICY_MEANING_MODES)
+        policy_rerank = _choice("LOSS_DESK_POLICY_RERANK", "off", POLICY_RERANK_MODES)
         # "bedrock" promises the model, so a missing key or region stops the app at boot
         # instead of every question quietly falling back. "auto" falls back by design (W1-03).
         if mode == "bedrock" and (problem := bedrock_setup_problem()):
@@ -201,6 +217,8 @@ class Settings:
             model_max_tokens=_positive_number(
                 "LOSS_DESK_MODEL_MAX_TOKENS", DEFAULT_MODEL_MAX_TOKENS, int
             ),
+            policy_meaning=policy_meaning,
+            policy_rerank=policy_rerank,
         )
 
 

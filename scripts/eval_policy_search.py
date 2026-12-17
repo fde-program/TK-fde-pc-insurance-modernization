@@ -1,8 +1,10 @@
 """Run the policy passage search evaluation and show every miss (W2-07).
 
 Usage:
-    uv run python -m scripts.eval_policy_search                 # keyword search, no network
-    uv run python -m scripts.eval_policy_search --html out.html # choose where the report goes
+    uv run python -m scripts.eval_policy_search                       # keyword only, no network
+    uv run python -m scripts.eval_policy_search --mode titan          # + meaning and combined
+    uv run python -m scripts.eval_policy_search --mode titan --rerank # + re-ranking off vs on
+    uv run python -m scripts.eval_policy_search --html out.html       # where the report goes
 
 Every question in training/evaluation/policy_search_cases.json is asked of one policy on one loss
 date, exactly as the claim page would ask it. The terminal gets one line per question and the
@@ -12,8 +14,10 @@ is written to .local/policy-search-eval.html (git-ignored).
 The contractor's three evidence cases (training/evaluation/rag_cases.json) run too, labelled as
 evidence tests: they search a claim's evidence, not its policy.
 
-Questions in the set are fictional and hold no names or addresses. Nothing here calls a model:
-meaning-based search and re-ranking arrive with W2-02 and will run only when asked for.
+Questions in the set are fictional and hold no names or addresses. Keyword search needs no
+network. ``--mode titan`` embeds the questions with Titan through the gateway (passages come from
+the .local cache after the first run); ``--rerank`` adds one Claude Haiku call per question, so
+run it sparingly: it counts against the gateway's daily allowance.
 
 Exit code 1 if any result came from the wrong document or a passage that must never come back
 did; misses alone do not fail the run, because the point is to see them.
@@ -33,10 +37,19 @@ from pathlib import Path
 
 from jinja2 import Environment
 
-from app.config import PROJECT_ROOT
+from app.config import PROJECT_ROOT, Settings, bedrock_setup_problem, gateway_setup_problem
 from app.modernization.local_baseline import KeywordEvidenceRetriever
 from app.modernization.policy_documents import document_for_loss, load_documents
-from app.modernization.policy_search import PolicyPassage, PolicySearch, SearchHit
+from app.modernization.policy_embeddings import meaning_index_from_settings
+from app.modernization.policy_rerank import HaikuReranker
+from app.modernization.policy_search import (
+    COMBINED,
+    KEYWORD,
+    MEANING,
+    PolicyPassage,
+    PolicySearch,
+    SearchHit,
+)
 from app.repositories import Repositories
 from app.seed import seed_database
 
@@ -66,6 +79,12 @@ class Method:
     search: Searcher
     strength: Strength | None = None
     levels: str = ""
+    fallbacks: list[str] = field(default_factory=list)
+    """Plain reasons, one per question where this method could not run and fell back."""
+
+    @property
+    def anchor(self) -> str:
+        return self.name.replace(" + ", "-").replace(" ", "-")
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +147,7 @@ class Report:
     passages: dict[str, PolicyPassage]
     evidence: list[EvidenceOutcome] = field(default_factory=list)
     not_run: list[str] = field(default_factory=list)
+    usage: list[str] = field(default_factory=list)
 
 
 # --- Loading -----------------------------------------------------------------------------------
@@ -299,6 +319,40 @@ def run_evidence_cases(database_path: Path, path: Path = EVIDENCE_CASES) -> list
     return results
 
 
+RERANK_OFF = "combined"
+RERANK_ON = "combined + re-ranking"
+
+
+@dataclass(frozen=True, slots=True)
+class RerankChange:
+    case_id: str
+    off: str
+    on: str
+    first_off: str
+    first_on: str
+
+
+def rerank_changes(report: Report) -> tuple[list[RerankChange], list[RerankChange]]:
+    """(misses re-ranking fixed, misses it caused), comparing combined with re-ranking off/on."""
+
+    if RERANK_OFF not in report.outcomes or RERANK_ON not in report.outcomes:
+        return [], []
+    fixed, caused = [], []
+    for off, on in zip(report.outcomes[RERANK_OFF], report.outcomes[RERANK_ON], strict=True):
+        change = RerankChange(
+            off.case.case_id,
+            off.verdict,
+            on.verdict,
+            off.first.passage.label if off.first else "nothing",
+            on.first.passage.label if on.first else "nothing",
+        )
+        if not off.right and on.right:
+            fixed.append(change)
+        elif off.right and not on.right:
+            caused.append(change)
+    return fixed, caused
+
+
 # --- Output ------------------------------------------------------------------------------------
 
 
@@ -340,6 +394,30 @@ def summarise(report: Report) -> str:
         lines += [
             f"  {key:<52} {value}" for key, value in totals(report.outcomes[method.name]).items()
         ]
+    if len(report.methods) > 1:
+        lines += ["", "== side by side =="]
+        names = [method.name for method in report.methods]
+        lines.append(f"{'question':<34} " + " | ".join(f"{name:<22}" for name in names))
+        for index, outcome in enumerate(report.outcomes[names[0]]):
+            cells = [report.outcomes[name][index].verdict for name in names]
+            lines.append(f"{outcome.case.case_id:<34} " + " | ".join(f"{c:<22}" for c in cells))
+        lines += ["", "Totals side by side:"]
+        table = {name: totals(report.outcomes[name]) for name in names}
+        for key in table[names[0]]:
+            lines.append(f"  {key:<52} " + " | ".join(f"{table[n][key]:<8}" for n in names))
+    fixed, caused = rerank_changes(report)
+    if RERANK_ON in report.outcomes:
+        lines += ["", "== re-ranking off vs on =="]
+        lines.append(f"misses re-ranking fixed: {len(fixed)}")
+        lines += [f"  + {c.case_id}: {c.off} -> {c.on}" for c in fixed]
+        lines.append(f"misses re-ranking caused: {len(caused)}")
+        lines += [f"  - {c.case_id}: {c.off} -> {c.on}" for c in caused]
+    for method in report.methods:
+        if method.fallbacks:
+            lines.append(
+                f"WARNING: {method.name} fell back on {len(method.fallbacks)} question(s): "
+                f"{method.fallbacks[0]}"
+            )
     if report.evidence:
         lines += [
             "",
@@ -348,6 +426,7 @@ def summarise(report: Report) -> str:
         for item in report.evidence:
             lines.append(f"{'PASS' if item.passed else 'FAIL'}  {item.case_id}")
     lines += [""] + [f"not run: {item}" for item in report.not_run]
+    lines += report.usage
     return "\n".join(lines)
 
 
@@ -386,13 +465,42 @@ table { border-collapse: collapse; } td, th { border: 1px solid #d5dbe3; padding
 {% if not report.reviewed %}<p class="warn">
 <strong>Not yet reviewed by the Policy Library.</strong> These are our own test questions;
 the expected passages are our reading of the wording.</p>{% endif %}
+{% for line in report.usage %}<p class="note">{{ line }}</p>{% endfor %}
 {% for item in report.not_run %}<p class="note">Not run: {{ item }}</p>{% endfor %}
+{% for method in report.methods if method.fallbacks %}<p class="bad">{{ method.name|capitalize }}
+fell back on {{ method.fallbacks|length }} question(s): {{ method.fallbacks[0] }}</p>{% endfor %}
+{% if report.methods|length > 1 %}
+<h2>Side by side</h2>
+<table><tr><th>Question</th>{% for m in report.methods %}<th>{{ m.name|capitalize }}</th>
+{% endfor %}</tr>
+{% for o in report.outcomes[report.methods[0].name] %}{% set i = loop.index0 %}<tr>
+<td>“{{ o.case.question }}”<br><span class="pid">{{ o.case.case_id }}</span></td>
+{% for m in report.methods %}{% set r = report.outcomes[m.name][i] %}
+<td class="{{ 'right' if r.right else 'miss' }}"><a class="verdict"
+href="#{{ m.anchor }}-{{ o.case.case_id }}">{{ r.verdict }}</a></td>{% endfor %}</tr>
+{% endfor %}</table>
+<h3>Totals side by side</h3>
+<table><tr><th></th>{% for m in report.methods %}<th>{{ m.name|capitalize }}</th>{% endfor %}</tr>
+{% set first = totals(report.outcomes[report.methods[0].name]) %}
+{% for key in first %}<tr><th>{{ key }}</th>{% for m in report.methods %}
+<td>{{ totals(report.outcomes[m.name])[key] }}</td>{% endfor %}</tr>{% endfor %}</table>
+{% endif %}
+{% if rerank %}
+<h2>Re-ranking off and on</h2>
+<h3>Misses re-ranking fixed: {{ rerank[0]|length }}</h3>
+{% if rerank[0] %}<ul>{% for c in rerank[0] %}<li>{{ c.case_id }}: {{ c.off }} → {{ c.on }}
+(first was {{ c.first_off }}, now {{ c.first_on }})</li>{% endfor %}</ul>{% endif %}
+<h3>Misses re-ranking caused: {{ rerank[1]|length }}</h3>
+{% if rerank[1] %}<ul>{% for c in rerank[1] %}<li>{{ c.case_id }}: {{ c.off }} → {{ c.on }}
+(first was {{ c.first_off }}, now {{ c.first_on }})</li>{% endfor %}</ul>{% endif %}
+{% endif %}
 {% for method in report.methods %}{% set outcomes = report.outcomes[method.name] %}
 <h2>{{ method.name|capitalize }} search</h2>
 <p>Strong and weak levels: {{ method.levels or "not set yet (W2-05). Until they are, the first
 result counts as strong, because the page shows it as the answer." }}</p>
 {% for o in outcomes %}
-<div class="case {{ 'right' if o.right else 'miss' }}" id="{{ method.name }}-{{ o.case.case_id }}">
+<div class="case {{ 'right' if o.right else 'miss' }}"
+  id="{{ method.anchor }}-{{ o.case.case_id }}">
   <div><span class="verdict">{{ 'Right' if o.right else 'Miss' }}: {{ o.verdict }}</span>
   &nbsp;<span class="pid">{{ o.case.case_id }}</span></div>
   <div><strong>“{{ o.case.question }}”</strong></div>
@@ -418,7 +526,7 @@ result counts as strong, because the page shows it as the answer." }}</p>
 {% endfor %}
 {% set strong = outcomes|selectattr('strong_but_wrong')|list %}
 <h3>Marked strong, but wrong: {{ strong|length }}</h3>
-{% if strong %}<ul>{% for o in strong %}<li><a href="#{{ method.name }}-{{ o.case.case_id }}">
+{% if strong %}<ul>{% for o in strong %}<li><a href="#{{ method.anchor }}-{{ o.case.case_id }}">
 {{ o.case.case_id }}</a>: “{{ o.case.question }}” came back as {{ o.first.passage.label }}</li>
 {% endfor %}</ul>{% else %}<p>None.</p>{% endif %}
 <h3>Totals</h3>
@@ -438,14 +546,69 @@ result counts as strong, because the page shows it as the answer." }}</p>
 def render_html(report: Report, cases: list[Case]) -> str:
     environment = Environment(autoescape=True, trim_blocks=True, lstrip_blocks=True)
     template = environment.from_string(_HTML)
-    return template.render(report=report, cases=cases, passages=report.passages, totals=totals)
+    has_rerank = RERANK_ON in report.outcomes
+    return template.render(
+        report=report,
+        cases=cases,
+        passages=report.passages,
+        totals=totals,
+        rerank=rerank_changes(report) if has_rerank else None,
+    )
+
+
+def search_method(search: PolicySearch, name: str, how: str, rerank: bool = False) -> Method:
+    """A ``Method`` that asks ``search`` exactly as the page would, with a fixed method.
+
+    If meaning or re-ranking could not run for a question, the reason is recorded in
+    ``fallbacks`` so the report never passes off keyword results as meaning results.
+    """
+
+    method = Method(name, lambda *_: ())
+
+    def searcher(policy: str, loss_date: date, question: str) -> tuple[SearchHit, ...]:
+        result = search.search(policy, loss_date, question, method=how, rerank=rerank)
+        if result.method != how or (rerank and not result.reranked):
+            method.fallbacks.append(result.notices[0] if result.notices else "fell back")
+        return result.hits
+
+    return Method(name, searcher, fallbacks=method.fallbacks)
 
 
 def keyword_method(search: PolicySearch) -> Method:
-    def searcher(policy: str, loss_date: date, question: str) -> tuple[SearchHit, ...]:
-        return search.search(policy, loss_date, question).hits
+    return search_method(search, "keyword", KEYWORD)
 
-    return Method("keyword", searcher)
+
+def methods_for(search: PolicySearch, *, meaning: bool, rerank: bool) -> list[Method]:
+    methods = [keyword_method(search)]
+    if meaning:
+        methods += [
+            search_method(search, "meaning", MEANING),
+            search_method(search, RERANK_OFF, COMBINED),
+        ]
+    if rerank:
+        methods.append(search_method(search, RERANK_ON, COMBINED, rerank=True))
+    return methods
+
+
+def usage_lines(search: PolicySearch) -> list[str]:
+    """Counts only: how many model calls the run made and their tokens. Never content."""
+
+    lines = []
+    if search.meaning is not None:
+        embedder = search.meaning.embedder
+        lines.append(
+            f"Titan: {search.meaning.passage_requests} passage embedding(s) sent (the rest came "
+            f"from the .local cache), {search.meaning.query_requests} question embedding(s), "
+            f"{getattr(embedder, 'input_tokens', 0)} input tokens"
+        )
+    if search.reranker is not None:
+        reranker = search.reranker
+        lines.append(
+            f"Claude Haiku re-ranking: {getattr(reranker, 'calls', 0)} call(s), "
+            f"{getattr(reranker, 'input_tokens', 0)} input and "
+            f"{getattr(reranker, 'output_tokens', 0)} output tokens"
+        )
+    return lines
 
 
 def all_passages(search: PolicySearch) -> dict[str, PolicyPassage]:
@@ -460,9 +623,31 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES)
     parser.add_argument("--html", type=Path, default=DEFAULT_HTML)
+    parser.add_argument(
+        "--mode",
+        choices=("keyword", "titan"),
+        default="keyword",
+        help="keyword: no network. titan: also search by meaning and combined (uses the gateway).",
+    )
+    parser.add_argument(
+        "--rerank",
+        action="store_true",
+        help="Also run combined search with Claude Haiku re-ranking (one call per question).",
+    )
     args = parser.parse_args()
+    if args.rerank and args.mode != "titan":
+        parser.error("--rerank needs --mode titan (it re-ranks the combined results)")
 
     search = PolicySearch()
+    if args.mode == "titan":
+        Settings.from_env()  # loads .env, so the gateway settings are visible
+        if problem := bedrock_setup_problem():
+            parser.error(f"--mode titan needs Titan through the gateway: {problem}")
+        search.meaning, _ = meaning_index_from_settings("auto")
+    if args.rerank:
+        if problem := gateway_setup_problem():
+            parser.error(f"--rerank needs the FDE gateway: {problem}")
+        search.reranker = HaikuReranker()
     passages = all_passages(search)
     raw = load_set(args.cases)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
@@ -473,7 +658,12 @@ def main() -> None:
         if problems:
             print("The question set has mistakes:\n" + "\n".join(problems))
             sys.exit(2)
-        methods = [keyword_method(search)]
+        methods = methods_for(search, meaning=args.mode == "titan", rerank=args.rerank)
+        not_run = []
+        if args.mode != "titan":
+            not_run.append("meaning-based and combined search (add --mode titan)")
+        if not args.rerank:
+            not_run.append("re-ranking off and on, side by side (add --mode titan --rerank)")
         report = Report(
             name=raw["name"],
             version=raw["version"],
@@ -482,11 +672,9 @@ def main() -> None:
             outcomes=run(cases, methods),
             passages=passages,
             evidence=run_evidence_cases(database_path),
-            not_run=[
-                "meaning-based and combined search (W2-02)",
-                "re-ranking off and on, side by side (W2-02)",
-            ],
+            not_run=not_run,
         )
+        report.usage = usage_lines(search)
     print(summarise(report))
     args.html.parent.mkdir(parents=True, exist_ok=True)
     args.html.write_text(render_html(report, cases), encoding="utf-8")

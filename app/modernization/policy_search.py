@@ -1,5 +1,10 @@
 """Search one claim's policy wording, read-only (Week 2, ADR 0008).
 
+Keyword search (BM25) always runs. Search by meaning (Titan embeddings, W2-02) runs when it is
+set up, and the two rankings are combined with reciprocal rank fusion. Optional re-ranking by
+Claude Haiku can then only reorder the combined top results. Whenever meaning or re-ranking is
+unavailable, the result says so in plain words and keyword or combined results still come back.
+
 A search is always scoped *before* ranking: first the claim's policy, then the document version
 in force on the loss date (``policy_documents.document_for_loss``). Only that document's passages
 are scored, so a result can never come from another policy or from a later amendment.
@@ -29,6 +34,17 @@ from app.modernization.policy_documents import (
     later_versions,
     load_documents,
 )
+from app.modernization.policy_embeddings import (
+    EmbeddingUnavailable,
+    MeaningIndex,
+    similarity,
+)
+from app.modernization.policy_rerank import (
+    RERANK_TOP,
+    Candidate,
+    Reranker,
+    RerankUnavailable,
+)
 
 ENDORSEMENTS_HEADING = "Endorsements attached"
 ENDORSEMENT_SECTION = "Endorsement"
@@ -54,6 +70,19 @@ STOP_WORDS = frozenset(
 # BM25 parameters: the usual defaults.
 _K1 = 1.2
 _B = 0.75
+# Reciprocal rank fusion constant (the usual default) and how deep each list is fused.
+_RRF_K = 60
+
+KEYWORD = "keyword"
+MEANING = "meaning"
+COMBINED = "combined"
+BOTH = "both"
+METHODS = ("auto", KEYWORD, MEANING, COMBINED)
+FOUND_BY = {
+    KEYWORD: "Found by keyword search",
+    MEANING: "Found by meaning",
+    BOTH: "Found by keyword and by meaning",
+}
 
 
 class PassageLabelError(ValueError):
@@ -234,12 +263,30 @@ def display_lines(text: str, terms: frozenset[str] = frozenset()) -> tuple[Displ
 class SearchHit:
     passage: PolicyPassage
     score: float
+    """The score this list was ranked by: BM25, similarity, or the fused score."""
     matched: frozenset[str]
-    method: str = "keyword"
+    method: str = KEYWORD
+    """Which method found it: "keyword", "meaning" or "both"."""
+    keyword_score: float | None = None
+    similarity: float | None = None
+    moved: int = 0
+    """Places re-ranking moved it: positive is up, negative is down."""
 
     @property
     def lines(self) -> tuple[DisplayLine, ...]:
         return display_lines(self.passage.text, self.matched)
+
+    @property
+    def found_by(self) -> str:
+        return FOUND_BY.get(self.method, FOUND_BY[KEYWORD])
+
+    @property
+    def moved_note(self) -> str:
+        if self.moved > 0:
+            return f"Moved up {self.moved} by re-ranking"
+        if self.moved < 0:
+            return f"Moved down {-self.moved} by re-ranking"
+        return ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,13 +299,21 @@ class PolicySearchResult:
     passages: tuple[PolicyPassage, ...] = ()
     later: tuple[PolicyDocument, ...] = ()
     hits: tuple[SearchHit, ...] = ()
+    method: str = KEYWORD
+    """The method that produced ``hits``: "keyword", "meaning" or "combined"."""
+    reranked: bool = False
+    notices: tuple[str, ...] = ()
+    """Plain-language notes for the page, e.g. why search by meaning was not used."""
 
 
 @dataclass
 class PolicySearch:
-    """Keyword (BM25) search over one claim's policy wording."""
+    """Search over one claim's policy wording: keyword, by meaning, combined, re-ranked."""
 
     root: Path = POLICY_DOCUMENTS_DIR
+    meaning: MeaningIndex | None = None
+    meaning_off_reason: str = "search by meaning is not set up on this server"
+    reranker: Reranker | None = None
     _passages: dict[str, tuple[PolicyPassage, ...]] = field(default_factory=dict, repr=False)
 
     def passages(self, document: PolicyDocument) -> tuple[PolicyPassage, ...]:
@@ -310,19 +365,71 @@ class PolicySearch:
         *,
         redact: Callable[[str], str] | None = None,
         limit: int = 5,
+        method: str = "auto",
+        rerank: bool | None = None,
     ) -> PolicySearchResult:
+        """Search the claim's own document. ``method`` "auto" combines when meaning is set up.
+
+        ``rerank`` None follows the server setting (re-rank when a re-ranker is configured).
+        """
+
+        if method not in METHODS:
+            raise ValueError(f"method must be one of {METHODS}")
         raw = query.strip()[:MAX_QUERY_CHARS]
         cleaned = redact(raw) if redact else raw
         base = self.context(policy_number, loss_date)
         base = replace(base, query=cleaned, query_redacted=cleaned != raw)
-        if base.document is None:
+        if base.document is None or not cleaned.strip():
             return base
-        terms = Counter(tokens(cleaned))
-        if not terms:
-            return base
+        notices: list[str] = []
+        if method == "auto":
+            method = COMBINED if self.meaning else KEYWORD
+            if self.meaning is None:
+                notices.append(
+                    f"Search by meaning wasn't used ({self.meaning_off_reason}), so these "
+                    "results come from keyword search only."
+                )
+        keyword = self._keyword(base.passages, cleaned)
+        ranked = [hit for hit in keyword.values() if hit.score > 0]
+        ranked.sort(key=lambda hit: -hit.score)  # stable: ties keep document order
+        if method in (MEANING, COMBINED):
+            meaning = self._by_meaning(base.passages, cleaned, keyword, notices)
+            if meaning is not None:
+                ranked = meaning if method == MEANING else _fuse(ranked, meaning, limit)
+            else:
+                method = KEYWORD
+        reranked = False
+        if rerank is None:
+            rerank = self.reranker is not None
+        if rerank and ranked:
+            if self.reranker is None:
+                notices.append("Re-ranking wasn't used: it is not set up on this server.")
+            else:
+                try:
+                    ranked = _rerank(self.reranker, cleaned, ranked)
+                    reranked = True
+                except RerankUnavailable as exc:
+                    notices.append(
+                        f"Re-ranking wasn't used ({exc.plain_reason}), so results are in the "
+                        "combined order."
+                    )
+        hits = tuple(ranked[:limit])
+        return replace(
+            base,
+            status="ok" if hits else "no_match",
+            hits=hits,
+            method=method,
+            reranked=reranked,
+            notices=tuple(notices),
+        )
+
+    def _keyword(self, passages: tuple[PolicyPassage, ...], query: str) -> dict[str, SearchHit]:
+        """A keyword hit (score 0 when nothing matched) for every passage, in document order."""
+
+        terms = Counter(tokens(query))
         _, average, _ = self._stats
-        hits: list[tuple[float, int, SearchHit]] = []
-        for order, passage in enumerate(base.passages):
+        result: dict[str, SearchHit] = {}
+        for passage in passages:
             words = Counter(tokens(passage.text))
             length = sum(words.values()) or 1
             score = 0.0
@@ -334,9 +441,101 @@ class PolicySearch:
                 matched.add(term)
                 norm = tf + _K1 * (1 - _B + _B * length / average)
                 score += self._idf(term) * tf * (_K1 + 1) / norm
-            if score > 0:
-                hit = SearchHit(passage, round(score, 4), frozenset(matched))
-                hits.append((-score, order, hit))
-        hits.sort(key=lambda item: (item[0], item[1]))
-        ranked = tuple(item[2] for item in hits[:limit])
-        return replace(base, status="ok" if ranked else "no_match", hits=ranked)
+            score = round(score, 4)
+            result[passage.passage_id] = SearchHit(
+                passage, score, frozenset(matched), KEYWORD, keyword_score=score
+            )
+        return result
+
+    def _by_meaning(
+        self,
+        passages: tuple[PolicyPassage, ...],
+        query: str,
+        keyword: dict[str, SearchHit],
+        notices: list[str],
+    ) -> list[SearchHit] | None:
+        """Every passage ranked by similarity to the (already redacted) query, or None."""
+
+        if self.meaning is None:
+            notices.append(
+                f"Search by meaning wasn't used ({self.meaning_off_reason}), so these results "
+                "come from keyword search only."
+            )
+            return None
+        try:
+            vectors = self.meaning.passage_vectors([passage.text for passage in passages])
+            query_vector = self.meaning.query_vector(query)
+        except EmbeddingUnavailable as exc:
+            notices.append(
+                f"Search by meaning wasn't used ({exc.plain_reason}), so these results come "
+                "from keyword search only."
+            )
+            return None
+        hits = []
+        for passage in passages:
+            score = round(similarity(query_vector, vectors[passage.text]), 4)
+            words = keyword[passage.passage_id]
+            hits.append(
+                SearchHit(
+                    passage,
+                    score,
+                    words.matched,
+                    MEANING,
+                    keyword_score=words.keyword_score,
+                    similarity=score,
+                )
+            )
+        hits.sort(key=lambda hit: -hit.score)
+        return hits
+
+
+def _fuse(keyword: list[SearchHit], meaning: list[SearchHit], depth: int) -> list[SearchHit]:
+    """Reciprocal rank fusion of each list's top ``depth`` results."""
+
+    scores: dict[str, float] = {}
+    found: dict[str, set[str]] = {}
+    hits: dict[str, SearchHit] = {}
+    for name, ranked in ((KEYWORD, keyword[:depth]), (MEANING, meaning[:depth])):
+        for rank, hit in enumerate(ranked, start=1):
+            key = hit.passage.passage_id
+            scores[key] = scores.get(key, 0.0) + 1 / (_RRF_K + rank)
+            found.setdefault(key, set()).add(name)
+            hits.setdefault(key, hit)
+    similarities = {hit.passage.passage_id: hit.similarity for hit in meaning}
+    fused = []
+    for key, score in scores.items():
+        hit = hits[key]
+        method = BOTH if len(found[key]) == 2 else next(iter(found[key]))
+        fused.append(
+            replace(
+                hit,
+                score=round(score, 6),
+                method=method,
+                similarity=similarities.get(key),
+            )
+        )
+    order = {hit.passage.passage_id: index for index, hit in enumerate(meaning)}
+    fused.sort(key=lambda hit: (-hit.score, order.get(hit.passage.passage_id, 0)))
+    return fused
+
+
+def _rerank(reranker: Reranker, query: str, ranked: list[SearchHit]) -> list[SearchHit]:
+    """Let the re-ranker reorder the top candidates. It can only reorder what it was given."""
+
+    top = ranked[:RERANK_TOP]
+    by_short = {f"P{index}": hit for index, hit in enumerate(top, start=1)}
+    candidates = [
+        Candidate(short, hit.passage.label, hit.passage.text) for short, hit in by_short.items()
+    ]
+    chosen: list[SearchHit] = []
+    for short in reranker.order(query, candidates):
+        hit = by_short.get(short.strip()) if isinstance(short, str) else None
+        if hit is not None and hit not in chosen:  # unknown ids and repeats are dropped
+            chosen.append(hit)
+    reordered = chosen + [hit for hit in top if hit not in chosen]
+    old = {hit.passage.passage_id: index for index, hit in enumerate(top)}
+    moved = [
+        replace(hit, moved=old[hit.passage.passage_id] - index)
+        for index, hit in enumerate(reordered)
+    ]
+    return moved + ranked[RERANK_TOP:]

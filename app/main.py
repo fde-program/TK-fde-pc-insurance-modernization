@@ -18,6 +18,8 @@ from app.modernization.local_baseline import (
     KeywordEvidenceRetriever,
 )
 from app.modernization.model_log import configure_model_log
+from app.modernization.policy_embeddings import meaning_index_from_settings
+from app.modernization.policy_rerank import reranker_from_settings
 from app.modernization.policy_search import PolicySearch
 from app.repositories import Repositories
 from app.routes import api, api_v1, web
@@ -67,7 +69,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.fnol_bridge = FnolBridgeService(repositories, app.state.claim_service)
     app.state.model_gateway = DeterministicSummaryGateway()
     app.state.retriever = KeywordEvidenceRetriever(repositories)
-    app.state.policy_search = PolicySearch()
+    meaning, meaning_off_reason = meaning_index_from_settings(active_settings.policy_meaning)
+    reranker, _ = reranker_from_settings(active_settings.policy_rerank)
+    app.state.policy_search = PolicySearch(
+        meaning=meaning, meaning_off_reason=meaning_off_reason, reranker=reranker
+    )
     configure_model_log(active_settings.model_log)
     app.state.claim_assistant = ClaimAssistant(
         repositories,

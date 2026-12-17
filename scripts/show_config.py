@@ -16,6 +16,7 @@ from app.config import (
     GATEWAY_KEY_VAR,
     GATEWAY_URL_VAR,
     Settings,
+    bedrock_setup_problem,
     bedrock_via_gateway,
     gateway_configured,
     load_env_file,
@@ -94,7 +95,28 @@ def describe(env_file: Path | None = ENV_FILE) -> list[str]:
         f"{settings.model_max_tokens} answer tokens",
         f"model call log:     {settings.model_log}  (LOSS_DESK_MODEL_LOG: off / on / verbose)",
         f"=> {verdict}",
+        "",
+        f"policy search:      keyword always; by meaning {settings.policy_meaning} "
+        "(LOSS_DESK_POLICY_MEANING: auto / off)",
+        f"policy re-ranking:  {settings.policy_rerank}  (LOSS_DESK_POLICY_RERANK: off / on)",
+        f"=> {_policy_verdict(settings)}",
     ]
+
+
+def _policy_verdict(settings: Settings) -> str:
+    meaning = settings.policy_meaning == "auto" and bedrock_setup_problem() is None
+    found = (
+        "keyword and meaning (Titan), combined" if meaning else "keyword only (Titan not set up)"
+    )
+    if settings.policy_meaning == "off":
+        found = "keyword only (search by meaning turned off)"
+    if settings.policy_rerank == "on":
+        found += (
+            ", then re-ranked by Claude Haiku"
+            if gateway_configured()
+            else "; re-ranking is on but the gateway is not set up"
+        )
+    return f"policy search uses {found}"
 
 
 def main() -> None:
