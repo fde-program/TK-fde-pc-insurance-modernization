@@ -371,6 +371,26 @@ def test_search_text_is_escaped(client):
     assert "<script>alert(1)</script>" not in response.text
 
 
+def test_search_is_sent_in_the_background_so_reload_never_resends_it(client):
+    """The page script swaps in only the search section; the form still posts without it."""
+    choose_role(client, "eli.brooks")
+    page = client.get("/claims/JVM-CL-260014")
+    form = re.search(r'<form[^>]*action="[^"]*/policy-search[^"]*"[^>]*>', page.text)
+    assert form is not None
+    assert "data-background-search" in form.group(0)
+    assert 'method="post"' in form.group(0)  # works without the script, too
+    script = client.get("/static/js/app.js").text
+    assert "[data-background-search]" in script
+    assert "[data-policy-search]" in script
+    response = client.post(
+        "/claims/JVM-CL-260014/policy-search",
+        data={"query": "tree branch garage", "csrf": csrf_from(page)},
+    )
+    assert response.text.count("data-policy-search") == 1  # the one section the script swaps
+    reloaded = client.get("/claims/JVM-CL-260014")
+    assert "tree branch garage" not in reloaded.text  # nothing about the search is kept
+
+
 @pytest.mark.parametrize("claim_number", SEEDED_CLAIMS)
 def test_every_seeded_claim_page_shows_its_own_policy(client, claim_number):
     choose_role(client, "eli.brooks")

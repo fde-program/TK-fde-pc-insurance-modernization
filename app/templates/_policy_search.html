@@ -10,7 +10,7 @@
     </div>
   </div>
   {% if policy.document %}
-  <form class="assistant-form" action="/claims/{{ claim.claim_number }}/policy-search#policy" method="post" data-progressive-form>
+  <form class="assistant-form" action="/claims/{{ claim.claim_number }}/policy-search#policy" method="post" data-progressive-form data-background-search>
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     <div class="field field--grow"><label for="policy-query">What are you looking for?</label><input id="policy-query" name="query" required maxlength="300" value="{{ policy.query }}" placeholder="A tree branch fell on the garage"><small>Names, addresses, legacy case references, email addresses and phone numbers are removed before searching. Searches are not stored.</small></div>
     <button type="submit" class="button button--secondary">Search</button>
