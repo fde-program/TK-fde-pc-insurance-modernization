@@ -75,7 +75,13 @@ Each pressure, its trigger/masking/symptom breakdown, and where its evidence lan
 
 ## Policy documents
 
-Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). The app does not read them yet.
+Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). On a claim page, **Search this claim's policy** searches the wording of the claim's own policy, in the version in force on the loss date ([ADR 0008](docs/adr/0008-policy-passage-search.md)).
+
+To see how well the search finds the right passage, run our test questions (W2-07). It prints one line per question and the totals, and writes the full report, with every miss side by side, to `.local/policy-search-eval.html`:
+
+```bash
+uv run python -m scripts.eval_policy_search
+```
 
 ## Inspect state
 

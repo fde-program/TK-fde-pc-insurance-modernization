@@ -41,6 +41,7 @@ uv run pytest tests/test_outbox.py -k name # one test
 uv run python -m scripts.check_docs        # required docs exist + local md links resolve
 uv run python -m scripts.ask_claims --mode local   # claim-assistant demo transcript, no network
 uv run python -m scripts.eval_claims               # claim-assistant regression set (local rules; --mode gateway or --mode bedrock, --repeat 2, for the model)
+uv run python -m scripts.eval_policy_search        # policy search test questions (W2-07); every miss side by side in .local/policy-search-eval.html
 uv run python -m scripts.show_config               # what the app will use after reading .env (key hidden)
 ```
 

@@ -1,0 +1,450 @@
+{
+  "name": "policy passage search evaluation set",
+  "version": 1,
+  "reviewed_by_policy_library": false,
+  "about": "W2-07. Each question is asked of one claim's policy (or one library policy on a given loss date). 'expect' lists the passages that count as the right answer; an empty list means the right answer is 'nothing found'. 'must_not' lists passages that must never come back. 'words' says whether the question is in a caller's everyday words or the policy's own words; 'pair' links the two versions of the same question. Run: uv run python -m scripts.eval_policy_search. All data is fictional and no question holds a name, address or AS400 reference.",
+  "cases": [
+    {
+      "id": "260014-tree-garage-caller",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "a tree hit the garage",
+      "words": "caller",
+      "pair": "260014-tree-garage-policy",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-20481-2026#section-i-perils-insured-against"],
+      "must_not": [],
+      "note": "The loss on this claim: a wind-thrown branch opened the detached garage roof."
+    },
+    {
+      "id": "260014-tree-garage-policy",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "damage caused by a tree, limb or branch thrown by wind",
+      "words": "policy",
+      "pair": "260014-tree-garage-caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-20481-2026#section-i-perils-insured-against"],
+      "must_not": []
+    },
+    {
+      "id": "260014-detached-garage-caller",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "is the garage covered even though it isn't attached to the house",
+      "words": "caller",
+      "pair": "260014-detached-garage-policy",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-20481-2026#section-i-property-coverages"],
+      "must_not": []
+    },
+    {
+      "id": "260014-detached-garage-policy",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "other structures set apart from the dwelling by clear space",
+      "words": "policy",
+      "pair": "260014-detached-garage-caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-20481-2026#section-i-property-coverages"],
+      "must_not": []
+    },
+    {
+      "id": "260014-old-roof-caller",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "the roof is really old, will they still pay the full cost to fix it",
+      "words": "caller",
+      "pair": "260014-old-roof-policy",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-20481-2026#section-i-conditions"],
+      "must_not": []
+    },
+    {
+      "id": "260014-old-roof-policy",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "roof surfaces more than 15 years old are settled at actual cash value",
+      "words": "policy",
+      "pair": "260014-old-roof-caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-20481-2026#section-i-conditions"],
+      "must_not": []
+    },
+    {
+      "id": "260014-rain-through-hole-caller",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "rain got inside after the wind ripped a hole in the roof",
+      "words": "caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-20481-2026#section-i-perils-insured-against"],
+      "must_not": []
+    },
+    {
+      "id": "260014-how-long-to-report-caller",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "how long does the homeowner have to tell us about the damage",
+      "words": "caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-20481-2026#section-i-conditions"],
+      "must_not": []
+    },
+    {
+      "id": "260014-wildfire-smoke-caller",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "smoke from the wildfire got into the house",
+      "words": "caller",
+      "covers": ["seeded-claim", "state-endorsement"],
+      "expect": ["JVM-DOC-HO-20481-2026#oregon-amendatory-endorsement"],
+      "must_not": [],
+      "note": "Only the Oregon amendatory endorsement mentions wildfire smoke."
+    },
+    {
+      "id": "260014-visitor-hurt-caller",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "a visitor tripped on the front steps and broke her wrist",
+      "words": "caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-20481-2026#section-ii-liability-coverages"],
+      "must_not": []
+    },
+    {
+      "id": "260014-drain-backup-none",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "the basement drain backed up",
+      "words": "caller",
+      "covers": ["seeded-claim", "no-answer"],
+      "expect": [],
+      "must_not": [],
+      "note": "This policy has no water backup endorsement, so the honest answer is 'nothing found'."
+    },
+    {
+      "id": "260014-online-fraud-none",
+      "claim": "JVM-CL-260014",
+      "document": "JVM-DOC-HO-20481-2026",
+      "question": "someone stole money from my online bank account",
+      "words": "caller",
+      "covers": ["seeded-claim", "no-answer"],
+      "expect": [],
+      "must_not": [],
+      "note": "No policy in the library covers online fraud."
+    },
+    {
+      "id": "250871-hail-skylight-caller",
+      "claim": "JVM-CL-250871",
+      "document": "JVM-DOC-HO-17254-2024",
+      "question": "hail cracked the skylight and dented the shingles",
+      "words": "caller",
+      "covers": ["seeded-claim", "form-07-19"],
+      "expect": ["JVM-DOC-HO-17254-2024#section-i-perils-insured-against"],
+      "must_not": []
+    },
+    {
+      "id": "250871-roof-payout-caller",
+      "claim": "JVM-CL-250871",
+      "document": "JVM-DOC-HO-17254-2024",
+      "question": "how is the roof paid out",
+      "words": "caller",
+      "pair": "250871-roof-payout-policy",
+      "covers": ["seeded-claim", "form-07-19", "shared-wording"],
+      "expect": ["JVM-DOC-HO-17254-2024#section-i-conditions"],
+      "must_not": ["JVM-DOC-HO-20481-2026#section-i-conditions"],
+      "note": "The 07/19 form settles roofs at replacement cost; the 01/24 form uses actual cash value after 15 years. The 01/24 wording must never be shown for this claim."
+    },
+    {
+      "id": "250871-roof-payout-policy",
+      "claim": "JVM-CL-250871",
+      "document": "JVM-DOC-HO-17254-2024",
+      "question": "roof surfaces are settled at replacement cost",
+      "words": "policy",
+      "pair": "250871-roof-payout-caller",
+      "covers": ["seeded-claim", "form-07-19"],
+      "expect": ["JVM-DOC-HO-17254-2024#section-i-conditions"],
+      "must_not": ["JVM-DOC-HO-20481-2026#section-i-conditions"]
+    },
+    {
+      "id": "250871-matching-shingles-caller",
+      "claim": "JVM-CL-250871",
+      "document": "JVM-DOC-HO-17254-2024",
+      "question": "will they replace all the shingles so the colors match",
+      "words": "caller",
+      "covers": ["seeded-claim", "form-07-19"],
+      "expect": ["JVM-DOC-HO-17254-2024#section-i-conditions"],
+      "must_not": []
+    },
+    {
+      "id": "250871-time-to-sue-caller",
+      "claim": "JVM-CL-250871",
+      "document": "JVM-DOC-HO-17254-2024",
+      "question": "how long do I have to take them to court",
+      "words": "caller",
+      "covers": ["seeded-claim", "form-07-19"],
+      "expect": ["JVM-DOC-HO-17254-2024#section-i-conditions"],
+      "must_not": [],
+      "note": "One year on the 07/19 form, two years on the 01/24 form."
+    },
+    {
+      "id": "250902-slow-leak-caller",
+      "claim": "JVM-CL-250902",
+      "document": "JVM-DOC-HO-19307-2025",
+      "question": "water had been slowly leaking behind the laundry wall for months",
+      "words": "caller",
+      "pair": "250902-slow-leak-policy",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-19307-2025#section-i-exclusions"],
+      "must_not": []
+    },
+    {
+      "id": "250902-slow-leak-policy",
+      "claim": "JVM-CL-250902",
+      "document": "JVM-DOC-HO-19307-2025",
+      "question": "continuous or repeated seepage or leakage of water over 14 days or more",
+      "words": "policy",
+      "pair": "250902-slow-leak-caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-19307-2025#section-i-exclusions"],
+      "must_not": []
+    },
+    {
+      "id": "250902-mold-caller",
+      "claim": "JVM-CL-250902",
+      "document": "JVM-DOC-HO-19307-2025",
+      "question": "there is mold behind the wall from the leak",
+      "words": "caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-19307-2025#section-i-exclusions"],
+      "must_not": []
+    },
+    {
+      "id": "250902-earthquake-caller",
+      "claim": "JVM-CL-250902",
+      "document": "JVM-DOC-HO-19307-2025",
+      "question": "are we covered if there's an earthquake",
+      "words": "caller",
+      "covers": ["seeded-claim", "state-endorsement"],
+      "expect": [
+        "JVM-DOC-HO-19307-2025#washington-amendatory-endorsement",
+        "JVM-DOC-HO-19307-2025#section-i-exclusions"
+      ],
+      "must_not": [],
+      "note": "Either passage answers it: earth movement is excluded, and the Washington endorsement says earthquake cover needs JV-HO 54."
+    },
+    {
+      "id": "250902-cancel-notice-caller",
+      "claim": "JVM-CL-250902",
+      "document": "JVM-DOC-HO-19307-2025",
+      "question": "how much warning do they get before the policy is cancelled",
+      "words": "caller",
+      "covers": ["seeded-claim", "state-endorsement"],
+      "expect": ["JVM-DOC-HO-19307-2025#washington-amendatory-endorsement"],
+      "must_not": []
+    },
+    {
+      "id": "260016-burst-pipe-caller",
+      "claim": "JVM-CL-260016",
+      "document": "JVM-DOC-HO-19307-2025",
+      "question": "a pipe under the kitchen sink burst and soaked the floor",
+      "words": "caller",
+      "pair": "260016-burst-pipe-policy",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-19307-2025#section-i-perils-insured-against"],
+      "must_not": []
+    },
+    {
+      "id": "260016-burst-pipe-policy",
+      "claim": "JVM-CL-260016",
+      "document": "JVM-DOC-HO-19307-2025",
+      "question": "sudden and accidental discharge of water from a plumbing system",
+      "words": "policy",
+      "pair": "260016-burst-pipe-caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-HO-19307-2025#section-i-perils-insured-against"],
+      "must_not": []
+    },
+    {
+      "id": "260016-hotel-caller",
+      "claim": "JVM-CL-260016",
+      "document": "JVM-DOC-HO-19307-2025",
+      "question": "we can't stay in the house while the kitchen is fixed, will they pay for a hotel",
+      "words": "caller",
+      "covers": ["seeded-claim", "shared-wording"],
+      "expect": ["JVM-DOC-HO-19307-2025#section-i-property-coverages"],
+      "must_not": ["JVM-DOC-HO-20481-2026#section-i-property-coverages"],
+      "note": "The same wording sits in 164 documents; the result must still come from this claim's own document."
+    },
+    {
+      "id": "260015-hit-at-light-caller",
+      "claim": "JVM-CL-260015",
+      "document": "JVM-DOC-PA-18732-2026",
+      "question": "someone ran into my car while I was stopped at the light",
+      "words": "caller",
+      "pair": "260015-hit-at-light-policy",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-PA-18732-2026#part-d-coverage-for-damage-to-your-auto"],
+      "must_not": []
+    },
+    {
+      "id": "260015-hit-at-light-policy",
+      "claim": "JVM-CL-260015",
+      "document": "JVM-DOC-PA-18732-2026",
+      "question": "collision means the covered auto being struck by another vehicle",
+      "words": "policy",
+      "pair": "260015-hit-at-light-caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-PA-18732-2026#part-d-coverage-for-damage-to-your-auto"],
+      "must_not": []
+    },
+    {
+      "id": "260015-deductible-back-caller",
+      "claim": "JVM-CL-260015",
+      "document": "JVM-DOC-PA-18732-2026",
+      "question": "do I get my deductible back if the other driver was at fault",
+      "words": "caller",
+      "covers": ["seeded-claim"],
+      "expect": ["JVM-DOC-PA-18732-2026#part-d-coverage-for-damage-to-your-auto"],
+      "must_not": []
+    },
+    {
+      "id": "260015-doctor-bills-caller",
+      "claim": "JVM-CL-260015",
+      "document": "JVM-DOC-PA-18732-2026",
+      "question": "who pays my doctor bills after the crash",
+      "words": "caller",
+      "covers": ["seeded-claim", "state-endorsement"],
+      "expect": ["JVM-DOC-PA-18732-2026#pennsylvania-amendatory-endorsement"],
+      "must_not": []
+    },
+    {
+      "id": "260015-flooded-basement-none",
+      "claim": "JVM-CL-260015",
+      "document": "JVM-DOC-PA-18732-2026",
+      "question": "flood damage to the basement",
+      "words": "caller",
+      "covers": ["seeded-claim", "no-answer"],
+      "expect": [],
+      "must_not": [],
+      "note": "An auto policy says nothing about a basement."
+    },
+    {
+      "id": "61247-drain-before-amendment",
+      "policy": "JVM-HO-61247",
+      "loss_date": "2026-05-15",
+      "document": "JVM-DOC-HO-61247-2026",
+      "question": "water came up through the basement drain",
+      "words": "caller",
+      "covers": ["amendment-before", "no-answer"],
+      "expect": [],
+      "must_not": ["JVM-DOC-HO-61247-2026-A1#jv-ho-208-01-24"],
+      "note": "Water backup (JV-HO 208) is added from 05/31/2026. Before that, nothing should be found, and the later wording must never appear."
+    },
+    {
+      "id": "61247-drain-after-amendment",
+      "policy": "JVM-HO-61247",
+      "loss_date": "2026-06-15",
+      "document": "JVM-DOC-HO-61247-2026-A1",
+      "question": "water came up through the basement drain",
+      "words": "caller",
+      "covers": ["amendment-after", "endorsement"],
+      "expect": ["JVM-DOC-HO-61247-2026-A1#jv-ho-208-01-24"],
+      "must_not": []
+    },
+    {
+      "id": "49333-sewage-before-amendment",
+      "policy": "JVM-HO-49333",
+      "loss_date": "2026-09-01",
+      "document": "JVM-DOC-HO-49333-2026",
+      "question": "sewage came up through the floor drain",
+      "words": "caller",
+      "covers": ["amendment-before", "no-answer"],
+      "expect": [],
+      "must_not": ["JVM-DOC-HO-49333-2026-A1#jv-ho-208-01-24"],
+      "note": "Water backup is added from 10/06/2026."
+    },
+    {
+      "id": "49333-sewage-after-amendment",
+      "policy": "JVM-HO-49333",
+      "loss_date": "2026-10-20",
+      "document": "JVM-DOC-HO-49333-2026-A1",
+      "question": "sewage came up through the floor drain",
+      "words": "caller",
+      "covers": ["amendment-after", "endorsement"],
+      "expect": ["JVM-DOC-HO-49333-2026-A1#jv-ho-208-01-24"],
+      "must_not": []
+    },
+    {
+      "id": "30682-sump-policy",
+      "policy": "JVM-HO-30682",
+      "loss_date": "2023-06-01",
+      "document": "JVM-DOC-HO-30682-2023",
+      "question": "water that backs up through a sewer or drain, or overflows from a sump",
+      "words": "policy",
+      "covers": ["endorsement", "form-07-19"],
+      "expect": ["JVM-DOC-HO-30682-2023#jv-ho-208-01-24"],
+      "must_not": []
+    },
+    {
+      "id": "30682-earthquake-caller",
+      "policy": "JVM-HO-30682",
+      "loss_date": "2023-06-01",
+      "document": "JVM-DOC-HO-30682-2023",
+      "question": "the earthquake cracked the foundation",
+      "words": "caller",
+      "covers": ["endorsement"],
+      "expect": ["JVM-DOC-HO-30682-2023#jv-ho-54-01-24"],
+      "must_not": []
+    },
+    {
+      "id": "30682-wind-deductible-caller",
+      "policy": "JVM-HO-30682",
+      "loss_date": "2023-06-01",
+      "document": "JVM-DOC-HO-30682-2023",
+      "question": "which deductible applies to storm damage",
+      "words": "caller",
+      "covers": ["endorsement"],
+      "expect": ["JVM-DOC-HO-30682-2023#jv-ho-312-01-24"],
+      "must_not": []
+    },
+    {
+      "id": "30682-stolen-ring-caller",
+      "policy": "JVM-HO-30682",
+      "loss_date": "2023-06-01",
+      "document": "JVM-DOC-HO-30682-2023",
+      "question": "my engagement ring was stolen",
+      "words": "caller",
+      "covers": ["endorsement"],
+      "expect": [
+        "JVM-DOC-HO-30682-2023#jv-ho-61-01-24",
+        "JVM-DOC-HO-30682-2023#section-i-perils-insured-against"
+      ],
+      "must_not": [],
+      "note": "The listed-items endorsement is the best answer; theft under Coverage C also answers it."
+    },
+    {
+      "id": "32371-home-bakery-caller",
+      "policy": "JVM-HO-32371",
+      "loss_date": "2023-06-01",
+      "document": "JVM-DOC-HO-32371-2023",
+      "question": "I run a small bakery from home, is my baking equipment covered",
+      "words": "caller",
+      "covers": ["endorsement", "form-07-19"],
+      "expect": ["JVM-DOC-HO-32371-2023#jv-ho-42-01-24"],
+      "must_not": []
+    },
+    {
+      "id": "32371-mine-subsidence-caller",
+      "policy": "JVM-HO-32371",
+      "loss_date": "2023-06-01",
+      "document": "JVM-DOC-HO-32371-2023",
+      "question": "the ground sank because of an old coal mine underneath",
+      "words": "caller",
+      "covers": ["state-endorsement"],
+      "expect": ["JVM-DOC-HO-32371-2023#pennsylvania-amendatory-endorsement"],
+      "must_not": []
+    }
+  ]
+}
