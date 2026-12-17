@@ -19,6 +19,12 @@ network. ``--mode titan`` embeds the questions with Titan through the gateway (p
 the .local cache after the first run); ``--rerank`` adds one Claude Haiku call per question, so
 run it sparingly: it counts against the gateway's daily allowance.
 
+Strong and weak levels (W2-05): every method is judged with the levels the page uses
+(``app/modernization/policy_levels.py``), so results below the show level are not shown and the
+first result counts as "strong" only if it meets the strong level. The run also tries every
+candidate level, picks levels with the written rules in ``policy_levels.CHOICE_RULES``, prints
+the table, and warns when the levels in the app differ from what the rules pick.
+
 Exit code 1 if any result came from the wrong document or a passage that must never come back
 did; misses alone do not fail the run, because the point is to see them.
 """
@@ -27,11 +33,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sqlite3
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
@@ -41,6 +48,14 @@ from app.config import PROJECT_ROOT, Settings, bedrock_setup_problem, gateway_se
 from app.modernization.local_baseline import KeywordEvidenceRetriever
 from app.modernization.policy_documents import document_for_loss, load_documents
 from app.modernization.policy_embeddings import meaning_index_from_settings
+from app.modernization.policy_levels import (
+    CHOICE_RULES,
+    LEVELS,
+    MAX_RIGHT_HIDDEN,
+    MAX_STRONG_WRONG_SHARE,
+    STRONG,
+    Levels,
+)
 from app.modernization.policy_rerank import HaikuReranker
 from app.modernization.policy_search import (
     COMBINED,
@@ -58,6 +73,10 @@ DEFAULT_CASES = EVALUATION_DIR / "policy_search_cases.json"
 EVIDENCE_CASES = EVALUATION_DIR / "rag_cases.json"
 DEFAULT_HTML = PROJECT_ROOT / ".local" / "policy-search-eval.html"
 TOP = 3
+SHOWN = 5
+"""How many results the page shows."""
+CANDIDATES = 50
+"""How many unmarked candidates each search returns, so levels can be tried after the search."""
 
 FOUND_FIRST = "found first"
 FOUND_TOP = f"found in top {TOP}"
@@ -68,23 +87,31 @@ NOT_NOTHING = "found something (should be nothing)"
 RIGHT_OUTCOMES = (FOUND_FIRST, FOUND_TOP, HONEST_NOTHING)
 
 Searcher = Callable[[str, date, str], tuple[SearchHit, ...]]
-Strength = Callable[[SearchHit], str | None]
 
 
 @dataclass(frozen=True, slots=True)
 class Method:
-    """One way of searching, e.g. keyword. ``strength`` is None until W2-05 sets levels."""
+    """One way of searching, e.g. keyword.
+
+    ``search`` returns unmarked candidates, best first; ``levels_key`` names the levels in
+    ``policy_levels.LEVELS`` the page applies to them ("keyword", "meaning", "combined",
+    "reranked"). ``levels`` overrides them (tests only).
+    """
 
     name: str
     search: Searcher
-    strength: Strength | None = None
-    levels: str = ""
+    levels_key: str = "keyword"
+    levels: Levels | None = None
     fallbacks: list[str] = field(default_factory=list)
     """Plain reasons, one per question where this method could not run and fell back."""
 
     @property
     def anchor(self) -> str:
         return self.name.replace(" + ", "-").replace(" ", "-")
+
+    @property
+    def page_levels(self) -> Levels:
+        return self.levels or LEVELS[self.levels_key]
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +143,8 @@ class Outcome:
     wrong_documents: tuple[str, ...] = ()
     forbidden: tuple[str, ...] = ()
     strong_but_wrong: bool = False
+    candidates: tuple[SearchHit, ...] = ()
+    """Every candidate before levels were applied, for trying other levels."""
 
     @property
     def right(self) -> bool:
@@ -148,6 +177,8 @@ class Report:
     evidence: list[EvidenceOutcome] = field(default_factory=list)
     not_run: list[str] = field(default_factory=list)
     usage: list[str] = field(default_factory=list)
+    choices: dict[str, LevelChoice] = field(default_factory=dict)
+    """Method name -> the levels the written rules pick from this run's candidates."""
 
 
 # --- Loading -----------------------------------------------------------------------------------
@@ -228,7 +259,15 @@ def case_set_problems(cases: list[Case], passages: dict[str, PolicyPassage]) -> 
 # --- Scoring -----------------------------------------------------------------------------------
 
 
-def judge(case: Case, method: Method, hits: tuple[SearchHit, ...]) -> Outcome:
+def apply_levels(levels: Levels, candidates: tuple[SearchHit, ...]) -> tuple[SearchHit, ...]:
+    """What the page shows: candidates meeting the show level, marked, at most ``SHOWN``."""
+
+    shown = [replace(hit, strength=levels.strength(hit)) for hit in candidates if levels.shown(hit)]
+    return tuple(shown[:SHOWN])
+
+
+def judge(case: Case, method: Method, candidates: tuple[SearchHit, ...]) -> Outcome:
+    hits = apply_levels(method.page_levels, candidates)
     returned = [hit.passage.passage_id for hit in hits]
     if case.wants_nothing:
         verdict = HONEST_NOTHING if not hits else NOT_NOTHING
@@ -241,9 +280,7 @@ def judge(case: Case, method: Method, hits: tuple[SearchHit, ...]) -> Outcome:
     else:
         verdict = WRONG
     first_wrong = bool(hits) and returned[0] not in case.expect
-    # Until W2-05 sets levels, the page shows the first result as *the* answer, so a wrong first
-    # result counts as strong. Once levels exist, only results above the strong level count.
-    strong = (method.strength(hits[0]) == "strong") if (hits and method.strength) else bool(hits)
+    strong = bool(hits) and hits[0].strength == STRONG
     return Outcome(
         case=case,
         method=method.name,
@@ -254,6 +291,7 @@ def judge(case: Case, method: Method, hits: tuple[SearchHit, ...]) -> Outcome:
         ),
         forbidden=tuple(passage_id for passage_id in returned if passage_id in case.must_not),
         strong_but_wrong=first_wrong and strong,
+        candidates=candidates,
     )
 
 
@@ -319,6 +357,133 @@ def run_evidence_cases(database_path: Path, path: Path = EVIDENCE_CASES) -> list
     return results
 
 
+# --- Choosing the levels (W2-05) ---------------------------------------------------------------
+
+_SIMILARITIES = tuple(round(0.05 + 0.025 * step, 3) for step in range(23))  # 0.05 .. 0.60
+_KEYWORD_SCORES = tuple(round(0.5 * step, 1) for step in range(1, 17))  # 0.5 .. 8.0
+_KEYWORD_ESCAPES = (None, 1.5, 2.0, 2.5, 3.0, 4.0)
+
+
+@dataclass(frozen=True, slots=True)
+class LevelTry:
+    """How one candidate level did over the whole question set."""
+
+    levels: Levels
+    right_shown: int
+    """Answerable questions whose right passage is still among the results shown."""
+    right_hidden: int
+    """Of those the method found with no levels, how many this level hides."""
+    honest_nothing: int
+    strong_right: int
+    strong_wrong: int
+    """First results marked strong: right, and wrong (or anything, on a no-answer question)."""
+
+    @property
+    def strong_wrong_share(self) -> float:
+        marked = self.strong_right + self.strong_wrong
+        return self.strong_wrong / marked if marked else 0.0
+
+
+@dataclass(slots=True)
+class LevelChoice:
+    method: str
+    levels_key: str
+    picked: Levels | None
+    page: Levels
+    show_tries: list[LevelTry]
+    strong_tries: list[LevelTry]
+    answerable: int
+    no_answer: int
+
+    @property
+    def matches_page(self) -> bool:
+        return self.picked == self.page
+
+
+def try_levels(outcomes: list[Outcome], levels: Levels) -> LevelTry:
+    right_shown = right_hidden = honest = strong_right = strong_wrong = 0
+    for outcome in outcomes:
+        expect = set(outcome.case.expect)
+        hits = apply_levels(levels, outcome.candidates)
+        if outcome.case.wants_nothing:
+            honest += not hits
+        else:
+            found = {hit.passage.passage_id for hit in outcome.candidates[:SHOWN]} & expect
+            shown = {hit.passage.passage_id for hit in hits} & expect
+            right_shown += bool(shown)
+            right_hidden += bool(found) and not shown
+        if hits and hits[0].strength == STRONG:
+            if hits[0].passage.passage_id in expect:
+                strong_right += 1
+            else:
+                strong_wrong += 1
+    return LevelTry(levels, right_shown, right_hidden, honest, strong_right, strong_wrong)
+
+
+def _show_candidates(key: str) -> list[Levels]:
+    if key == "keyword":
+        return [Levels(key, show_keyword=k) for k in _KEYWORD_SCORES]
+    if key == "meaning":
+        return [Levels(key, show_similarity=s) for s in _SIMILARITIES]
+    tries = [
+        Levels(key, show_similarity=s, show_keyword=k)
+        for s in _SIMILARITIES
+        for k in _KEYWORD_ESCAPES
+    ]
+    if key == "reranked":  # Haiku has already left out what does not answer
+        tries.insert(0, Levels(key))
+    return tries
+
+
+def _with_strong(show: Levels, key: str) -> list[Levels]:
+    if key == "keyword":
+        return [replace(show, strong_keyword=k) for k in _KEYWORD_SCORES]
+    return [replace(show, strong_similarity=s) for s in _SIMILARITIES]
+
+
+def choose_levels(method: Method, outcomes: list[Outcome]) -> LevelChoice:
+    """Pick the show level, then the strong level, with the rules in ``CHOICE_RULES``.
+
+    Show level: of the levels that hide at most ``MAX_RIGHT_HIDDEN`` right answers, the one
+    with the most honest "nothing found", then the most right answers shown, then the higher
+    level. Strong level: the lowest at which at most ``MAX_STRONG_WRONG_SHARE`` of the first
+    results marked strong are wrong and at least one right first result is marked strong.
+    """
+
+    key = method.levels_key
+    show_tries = [try_levels(outcomes, levels) for levels in _show_candidates(key)]
+    allowed = [t for t in show_tries if t.right_hidden <= MAX_RIGHT_HIDDEN]
+    picked = None
+    strong_tries: list[LevelTry] = []
+    if allowed:
+        best = max(
+            allowed,
+            key=lambda t: (
+                t.honest_nothing,
+                t.right_shown,
+                t.levels.show_similarity or 0.0,
+                math.inf if t.levels.show_keyword is None else t.levels.show_keyword,
+            ),
+        )
+        strong_tries = [try_levels(outcomes, levels) for levels in _with_strong(best.levels, key)]
+        good = [
+            t
+            for t in strong_tries
+            if t.strong_right and t.strong_wrong_share <= MAX_STRONG_WRONG_SHARE
+        ]
+        picked = good[0].levels if good else best.levels
+    return LevelChoice(
+        method=method.name,
+        levels_key=key,
+        picked=picked,
+        page=method.page_levels,
+        show_tries=show_tries,
+        strong_tries=strong_tries,
+        answerable=sum(not o.case.wants_nothing for o in outcomes),
+        no_answer=sum(o.case.wants_nothing for o in outcomes),
+    )
+
+
 RERANK_OFF = "combined"
 RERANK_ON = "combined + re-ranking"
 
@@ -373,7 +538,7 @@ def summarise(report: Report) -> str:
         lines.append("NOT YET REVIEWED by the Policy Library: these are our own test questions.")
     for method in report.methods:
         lines += ["", f"== {method.name} search =="]
-        lines.append(f"strong/weak levels: {method.levels or 'not set yet (W2-05)'}")
+        lines.append(f"levels the page uses: {method.page_levels.describe()}")
         for outcome in report.outcomes[method.name]:
             mark = "RIGHT" if outcome.right else "MISS "
             lines.append(f"{mark} {outcome.case.case_id:<34} {outcome.verdict}")
@@ -405,6 +570,7 @@ def summarise(report: Report) -> str:
         table = {name: totals(report.outcomes[name]) for name in names}
         for key in table[names[0]]:
             lines.append(f"  {key:<52} " + " | ".join(f"{table[n][key]:<8}" for n in names))
+    lines += level_lines(report)
     fixed, caused = rerank_changes(report)
     if RERANK_ON in report.outcomes:
         lines += ["", "== re-ranking off vs on =="]
@@ -430,6 +596,33 @@ def summarise(report: Report) -> str:
     return "\n".join(lines)
 
 
+def level_lines(report: Report) -> list[str]:
+    if not report.choices:
+        return []
+    lines = ["", "== strong and weak levels (W2-05) =="]
+    lines += [f"rule: {rule}" for rule in CHOICE_RULES]
+    for name, choice in report.choices.items():
+        lines.append(f"{name}:")
+        lines.append(f"  the page uses:   {choice.page.describe()}")
+        if choice.picked is None:
+            lines.append(f"  the rules pick:  nothing (no level hides {MAX_RIGHT_HIDDEN} or fewer)")
+        else:
+            lines.append(f"  the rules pick:  {choice.picked.describe()}")
+            shown = try_levels(report.outcomes[name], choice.picked)
+            lines.append(
+                f"  with them: right answer shown {shown.right_shown}/{choice.answerable} "
+                f"({shown.right_hidden} hidden), honest 'nothing found' "
+                f"{shown.honest_nothing}/{choice.no_answer}, first result strong and right "
+                f"{shown.strong_right}, strong but wrong {shown.strong_wrong}"
+            )
+        if not choice.matches_page:
+            lines.append(
+                f"  WARNING: app/modernization/policy_levels.py differs from what the rules "
+                f"pick for {choice.levels_key}"
+            )
+    return lines
+
+
 _HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Policy search evaluation</title>
@@ -452,6 +645,7 @@ h1 { margin-bottom: .2rem; } h2 { margin-top: 2.5rem; border-bottom: 1px solid #
 table { border-collapse: collapse; } td, th { border: 1px solid #d5dbe3; padding: .3rem .6rem;
   text-align: left; }
 .bad { color: #b3261e; font-weight: 700; }
+tr.picked td { background: #e3f4e8; font-weight: 600; }
 </style></head><body>
 {% macro quote(pid) %}{% set p = passages.get(pid) %}
   {% if p %}<div class="label">{{ p.label }}</div><div class="pid">{{ pid }}</div>
@@ -494,10 +688,40 @@ href="#{{ m.anchor }}-{{ o.case.case_id }}">{{ r.verdict }}</a></td>{% endfor %}
 {% if rerank[1] %}<ul>{% for c in rerank[1] %}<li>{{ c.case_id }}: {{ c.off }} → {{ c.on }}
 (first was {{ c.first_off }}, now {{ c.first_on }})</li>{% endfor %}</ul>{% endif %}
 {% endif %}
+{% if report.choices %}
+<h2 id="levels">Strong and weak levels (W2-05)</h2>
+<p>Levels are picked from these test questions with written rules, not by eye:</p>
+<ul>{% for rule in rules %}<li>{{ rule }}</li>{% endfor %}</ul>
+<p class="note">Picked and measured on the same {{ cases|length }} questions, only
+{{ (report.choices.values()|first).no_answer }} of which have no answer, so treat the levels as
+a first setting to re-check as the question set grows.</p>
+{% for name, c in report.choices.items() %}
+<h3>{{ name|capitalize }}</h3>
+<p>The page uses: <strong>{{ c.page.describe() }}</strong>.<br>
+The rules pick: <strong>{{ c.picked.describe() if c.picked else "nothing" }}</strong>
+{% if not c.matches_page %}<span class="bad">(differs from the app)</span>{% endif %}</p>
+<details><summary>Every show level tried ({{ c.show_tries|length }})</summary>
+<table><tr><th>Level</th><th>Right answer shown (of {{ c.answerable }})</th>
+<th>Right answers hidden</th><th>Honest "nothing found" (of {{ c.no_answer }})</th></tr>
+{% for t in c.show_tries %}<tr{% if c.picked
+  and t.levels.show_similarity == c.picked.show_similarity
+  and t.levels.show_keyword == c.picked.show_keyword %} class="picked"{% endif %}>
+<td>{{ t.levels.describe().split(';')[0] }}</td><td>{{ t.right_shown }}</td>
+<td>{{ t.right_hidden }}</td><td>{{ t.honest_nothing }}</td></tr>{% endfor %}</table></details>
+{% if c.strong_tries %}<details><summary>Every strong level tried, with that show level
+({{ c.strong_tries|length }})</summary>
+<table><tr><th>Level</th><th>First result strong and right</th><th>Strong but wrong</th>
+<th>Share wrong</th></tr>
+{% for t in c.strong_tries %}<tr{% if c.picked == t.levels %} class="picked"{% endif %}>
+<td>{{ t.levels.describe().split('; ')[1] }}</td><td>{{ t.strong_right }}</td>
+<td>{{ t.strong_wrong }}</td><td>{{ '%.0f'|format(100 * t.strong_wrong_share) }}%</td></tr>
+{% endfor %}</table></details>{% endif %}
+{% endfor %}
+{% endif %}
 {% for method in report.methods %}{% set outcomes = report.outcomes[method.name] %}
 <h2>{{ method.name|capitalize }} search</h2>
-<p>Strong and weak levels: {{ method.levels or "not set yet (W2-05). Until they are, the first
-result counts as strong, because the page shows it as the answer." }}</p>
+<p>Levels the page uses: {{ method.page_levels.describe() }}. Results below the show level are
+not shown; the first result counts as strong only if it meets the strong level.</p>
 {% for o in outcomes %}
 <div class="case {{ 'right' if o.right else 'miss' }}"
   id="{{ method.anchor }}-{{ o.case.case_id }}">
@@ -515,7 +739,7 @@ result counts as strong, because the page shows it as the answer." }}</p>
     <div><h4>Should have come back</h4>
       {% if o.case.expect %}{% for pid in o.case.expect %}{{ quote(pid) }}{% endfor %}
       {% else %}<p>Nothing: the honest answer is “nothing found”.</p>{% endif %}</div>
-    <div><h4>Came back first</h4>
+    <div><h4>Came back first{% if o.first %} ({{ o.first.strength }} match){% endif %}</h4>
       {% if o.first %}{{ quote(o.first.passage.passage_id) }}
       {% if o.hits|length > 1 %}<p class="note">Then:
       {% for h in o.hits[1:3] %}{{ h.passage.label }}
@@ -552,26 +776,38 @@ def render_html(report: Report, cases: list[Case]) -> str:
         cases=cases,
         passages=report.passages,
         totals=totals,
+        rules=CHOICE_RULES,
         rerank=rerank_changes(report) if has_rerank else None,
     )
 
 
 def search_method(search: PolicySearch, name: str, how: str, rerank: bool = False) -> Method:
-    """A ``Method`` that asks ``search`` exactly as the page would, with a fixed method.
+    """A ``Method`` that asks ``search`` as the page would, with a fixed method.
 
-    If meaning or re-ranking could not run for a question, the reason is recorded in
-    ``fallbacks`` so the report never passes off keyword results as meaning results.
+    It returns unmarked candidates; ``judge`` applies the page's levels, so other levels can be
+    tried on the same candidates. If meaning or re-ranking could not run for a question, the
+    reason is recorded in ``fallbacks`` so the report never passes off keyword results as
+    meaning results.
     """
 
     method = Method(name, lambda *_: ())
 
     def searcher(policy: str, loss_date: date, question: str) -> tuple[SearchHit, ...]:
-        result = search.search(policy, loss_date, question, method=how, rerank=rerank)
+        result = search.search(
+            policy,
+            loss_date,
+            question,
+            method=how,
+            rerank=rerank,
+            limit=CANDIDATES,
+            apply_levels=False,
+        )
         if result.method != how or (rerank and not result.reranked):
             method.fallbacks.append(result.notices[0] if result.notices else "fell back")
         return result.hits
 
-    return Method(name, searcher, fallbacks=method.fallbacks)
+    key = "reranked" if rerank else how
+    return Method(name, searcher, levels_key=key, fallbacks=method.fallbacks)
 
 
 def keyword_method(search: PolicySearch) -> Method:
@@ -675,6 +911,9 @@ def main() -> None:
             not_run=not_run,
         )
         report.usage = usage_lines(search)
+        report.choices = {
+            method.name: choose_levels(method, report.outcomes[method.name]) for method in methods
+        }
     print(summarise(report))
     args.html.parent.mkdir(parents=True, exist_ok=True)
     args.html.write_text(render_html(report, cases), encoding="utf-8")

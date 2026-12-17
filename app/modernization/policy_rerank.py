@@ -35,7 +35,8 @@ ORDER_SCHEMA = {
         "passage_ids": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "Candidate ids, best answer first.",
+            "description": "Ids of the candidates that answer the search, best first; "
+            "empty if none does.",
         }
     },
     "required": ["passage_ids"],

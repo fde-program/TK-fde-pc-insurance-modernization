@@ -75,9 +75,9 @@ Each pressure, its trigger/masking/symptom breakdown, and where its evidence lan
 
 ## Policy documents
 
-Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). On a claim page, **Search this claim's policy** searches the wording of the claim's own policy, in the version in force on the loss date ([ADR 0008](docs/adr/0008-policy-passage-search.md)). It searches by keyword and, when the gateway key is set, by meaning (Titan), and says on each result which one found it. Re-ranking by Claude Haiku is off unless `LOSS_DESK_POLICY_RERANK=on` is in `.env`.
+Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). On a claim page, **Search this claim's policy** searches the wording of the claim's own policy, in the version in force on the loss date ([ADR 0008](docs/adr/0008-policy-passage-search.md)). It searches by keyword and, when the gateway key is set, by meaning (Titan), and says on each result which one found it. Re-ranking by Claude Haiku is off unless `LOSS_DESK_POLICY_RERANK=on` is in `.env`. Each result is marked **Strong match** or **Weak match**; results below a set level are not shown, and when none is left the page says nothing in the policy matches and lists its forms (W2-05).
 
-To see how well the search finds the right passage, run our test questions (W2-07). It prints one line per question and the totals, and writes the full report, with every miss side by side, to `.local/policy-search-eval.html`:
+To see how well the search finds the right passage, run our test questions (W2-07). It prints one line per question and the totals, and writes the full report, with every miss side by side, to `.local/policy-search-eval.html`. The report also shows how the strong and weak levels were picked from these questions, by written rules, and warns if the app's levels differ:
 
 ```bash
 uv run python -m scripts.eval_policy_search                        # keyword only, no network

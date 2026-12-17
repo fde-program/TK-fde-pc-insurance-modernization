@@ -2,8 +2,13 @@
 
 Keyword search (BM25) always runs. Search by meaning (Titan embeddings, W2-02) runs when it is
 set up, and the two rankings are combined with reciprocal rank fusion. Optional re-ranking by
-Claude Haiku can then only reorder the combined top results. Whenever meaning or re-ranking is
-unavailable, the result says so in plain words and keyword or combined results still come back.
+Claude Haiku can then only reorder the combined top results, and leave out the ones that do not
+answer. Whenever meaning or re-ranking is unavailable, the result says so in plain words and
+keyword or combined results still come back.
+
+Every result is then checked against the levels for its method (W2-05, ``policy_levels``):
+results below the show level are not shown at all, the rest are marked strong or weak. When
+nothing is left the status is "no_match", which the page shows as "nothing matches".
 
 A search is always scoped *before* ranking: first the claim's policy, then the document version
 in force on the loss date (``policy_documents.document_for_loss``). Only that document's passages
@@ -39,6 +44,7 @@ from app.modernization.policy_embeddings import (
     MeaningIndex,
     similarity,
 )
+from app.modernization.policy_levels import WEAK, WEAK_NOTE, levels_for
 from app.modernization.policy_rerank import (
     RERANK_TOP,
     Candidate,
@@ -271,6 +277,8 @@ class SearchHit:
     similarity: float | None = None
     moved: int = 0
     """Places re-ranking moved it: positive is up, negative is down."""
+    strength: str = ""
+    """"strong" or "weak" once the levels are applied (W2-05); empty before."""
 
     @property
     def lines(self) -> tuple[DisplayLine, ...]:
@@ -287,6 +295,14 @@ class SearchHit:
         if self.moved < 0:
             return f"Moved down {-self.moved} by re-ranking"
         return ""
+
+    @property
+    def strength_label(self) -> str:
+        return {"strong": "Strong match", "weak": "Weak match"}.get(self.strength, "")
+
+    @property
+    def weak_note(self) -> str:
+        return WEAK_NOTE if self.strength == WEAK else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,10 +383,13 @@ class PolicySearch:
         limit: int = 5,
         method: str = "auto",
         rerank: bool | None = None,
+        apply_levels: bool = True,
     ) -> PolicySearchResult:
         """Search the claim's own document. ``method`` "auto" combines when meaning is set up.
 
         ``rerank`` None follows the server setting (re-rank when a re-ranker is configured).
+        ``apply_levels`` False returns every candidate unmarked; only the test-question report
+        uses it, to try candidate levels. The page always applies them.
         """
 
         if method not in METHODS:
@@ -413,6 +432,11 @@ class PolicySearch:
                         f"Re-ranking wasn't used ({exc.plain_reason}), so results are in the "
                         "combined order."
                     )
+        if apply_levels:
+            levels = levels_for(method, reranked)
+            ranked = [
+                replace(hit, strength=levels.strength(hit)) for hit in ranked if levels.shown(hit)
+            ]
         hits = tuple(ranked[:limit])
         return replace(
             base,
@@ -520,7 +544,12 @@ def _fuse(keyword: list[SearchHit], meaning: list[SearchHit], depth: int) -> lis
 
 
 def _rerank(reranker: Reranker, query: str, ranked: list[SearchHit]) -> list[SearchHit]:
-    """Let the re-ranker reorder the top candidates. It can only reorder what it was given."""
+    """Let the re-ranker order the top candidates. It can only reorder what it was given.
+
+    Passages it leaves out were judged not to answer the search and are not returned (W2-05);
+    an empty order means none of them does. Candidates below the top ``RERANK_TOP`` were never
+    shown to it, so they are not returned either.
+    """
 
     top = ranked[:RERANK_TOP]
     by_short = {f"P{index}": hit for index, hit in enumerate(top, start=1)}
@@ -532,10 +561,7 @@ def _rerank(reranker: Reranker, query: str, ranked: list[SearchHit]) -> list[Sea
         hit = by_short.get(short.strip()) if isinstance(short, str) else None
         if hit is not None and hit not in chosen:  # unknown ids and repeats are dropped
             chosen.append(hit)
-    reordered = chosen + [hit for hit in top if hit not in chosen]
     old = {hit.passage.passage_id: index for index, hit in enumerate(top)}
-    moved = [
-        replace(hit, moved=old[hit.passage.passage_id] - index)
-        for index, hit in enumerate(reordered)
+    return [
+        replace(hit, moved=old[hit.passage.passage_id] - index) for index, hit in enumerate(chosen)
     ]
-    return moved + ranked[RERANK_TOP:]

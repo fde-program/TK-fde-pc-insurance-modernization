@@ -491,6 +491,11 @@ details summary { cursor: pointer; font-weight: 700; }
 .policy-hit p { margin: 0; }
 .policy-hit__source, .policy-hit__meta { font-size: var(--text-xs); color: var(--color-muted); }
 .policy-hit__note { font-size: var(--text-sm); color: var(--color-ink-2); }
+.policy-hit__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.match-mark { display: inline-flex; padding: 0 var(--space-xs); border-radius: var(--radius-pill); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; }
+.match-mark--strong { background: var(--color-success-soft); color: var(--color-success); }
+.match-mark--weak { background: var(--color-warning-soft); color: var(--color-warning); }
+.policy-hit__weak { font-size: var(--text-sm); color: var(--color-warning); }
 .passage-text { display: grid; gap: var(--space-2xs); }
 .passage-text p { margin: 0; }
 .passage-prefix { color: var(--color-muted); }

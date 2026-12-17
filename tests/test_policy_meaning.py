@@ -212,28 +212,33 @@ def test_combined_results_never_come_from_another_document_or_a_later_version(tm
 # --- Re-ranking ---------------------------------------------------------------------------------
 
 
-def test_re_ranking_puts_the_candidates_in_its_order_and_labels_the_moves(tmp_path):
-    reranker = FakeReranker(reply=lambda candidates: [candidates[2].short_id, "P1"])
+def _rerank_pair(tmp_path, reranker, question="a tree branch fell on the roof"):
+    """The combined order and the re-ranked one, both before levels are applied."""
+
     search = _search(tmp_path, FakeEmbedder(), reranker)
-    plain = search.search(*HOME, "a tree branch fell on the roof", rerank=False)
-    result = search.search(*HOME, "a tree branch fell on the roof")
+    plain = search.search(*HOME, question, rerank=False, limit=8, apply_levels=False)
+    result = search.search(*HOME, question, limit=8, apply_levels=False)
+    return plain, result
+
+
+def test_re_ranking_puts_the_candidates_it_keeps_in_its_order_and_labels_the_moves(tmp_path):
+    reranker = FakeReranker(reply=lambda candidates: [candidates[2].short_id, "P1"])
+    plain, result = _rerank_pair(tmp_path, reranker)
     assert result.reranked and not plain.reranked
     ids = [hit.passage.passage_id for hit in result.hits]
     before = [hit.passage.passage_id for hit in plain.hits]
-    assert ids[0] == before[2] and ids[1] == before[0]
+    assert ids == [before[2], before[0]], "only what it kept, in its order"
     assert result.hits[0].moved == 2 and result.hits[0].moved_note == "Moved up 2 by re-ranking"
     assert result.hits[1].moved == -1
-    assert sorted(ids) == sorted(before), "re-ranking can only reorder, never add or remove"
+    assert set(ids) <= set(before), "re-ranking can never add a passage"
 
 
-def test_ids_the_re_ranker_made_up_are_dropped_and_left_out_ones_keep_their_place(tmp_path):
+def test_ids_the_re_ranker_made_up_are_dropped_and_left_out_ones_are_not_shown(tmp_path):
     reranker = FakeReranker(reply=["P99", "JVM-DOC-HO-20481-2026#agreement", "P2", "P2", 7])
-    search = _search(tmp_path, FakeEmbedder(), reranker)
-    plain = search.search(*HOME, "a tree branch fell on the roof", rerank=False)
-    result = search.search(*HOME, "a tree branch fell on the roof")
+    plain, result = _rerank_pair(tmp_path, reranker)
     before = [hit.passage.passage_id for hit in plain.hits]
     after = [hit.passage.passage_id for hit in result.hits]
-    assert after == [before[1], before[0], *before[2:]]
+    assert after == [before[1]]
     for hit in result.hits:
         assert hit.passage.doc_id == "JVM-DOC-HO-20481-2026"
         assert hit.passage.text in {p.text for p in result.passages}

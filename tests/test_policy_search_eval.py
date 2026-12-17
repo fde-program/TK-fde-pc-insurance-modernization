@@ -7,6 +7,7 @@ from datetime import date
 
 import pytest
 
+from app.modernization.policy_levels import LEVELS, Levels
 from app.modernization.policy_search import PolicySearch, SearchHit
 from app.seed import seed_database
 from scripts import eval_policy_search as evaluation
@@ -49,8 +50,10 @@ def _case(cases, case_id):
     return next(case for case in cases if case.case_id == case_id)
 
 
-def _hit(passage_id: str, score: float = 1.0) -> SearchHit:
-    return SearchHit(PASSAGES[passage_id], score, frozenset())
+def _hit(passage_id: str, score: float = 1.0, similarity: float | None = None) -> SearchHit:
+    return SearchHit(
+        PASSAGES[passage_id], score, frozenset(), keyword_score=score, similarity=similarity
+    )
 
 
 # --- The question set is well-formed ------------------------------------------------------------
@@ -136,7 +139,13 @@ def _fields(case) -> dict:
 # --- Judging one result -------------------------------------------------------------------------
 
 
-KEYWORD = evaluation.Method("keyword", lambda *_: ())
+def _nothing(*_):
+    return ()
+
+
+# Shows every result and marks none strong, or marks every result strong.
+KEYWORD = evaluation.Method("keyword", _nothing, levels=Levels("keyword"))
+ALL_STRONG = evaluation.Method("keyword", _nothing, levels=Levels("keyword", strong_keyword=0.0))
 
 
 def test_judging_found_first_top_three_wrong_and_missing(cases):
@@ -148,7 +157,8 @@ def test_judging_found_first_top_three_wrong_and_missing(cases):
     assert evaluation.judge(case, KEYWORD, (_hit(right),)).verdict == evaluation.FOUND_FIRST
     second = evaluation.judge(case, KEYWORD, (_hit(other), _hit(right)))
     assert second.verdict == evaluation.FOUND_TOP and second.right
-    assert second.strong_but_wrong, "a wrong first result counts as strong until W2-05"
+    assert not second.strong_but_wrong, "a weak wrong first result is not strong but wrong"
+    assert evaluation.judge(case, ALL_STRONG, (_hit(other), _hit(right))).strong_but_wrong
     late = evaluation.judge(case, KEYWORD, (_hit(other), _hit(third), _hit(fourth), _hit(right)))
     assert late.verdict == evaluation.WRONG and not late.right
     assert evaluation.judge(case, KEYWORD, ()).verdict == evaluation.MISSING
@@ -157,8 +167,10 @@ def test_judging_found_first_top_three_wrong_and_missing(cases):
 def test_judging_a_question_whose_honest_answer_is_nothing(cases):
     case = _case(cases, "260014-drain-backup-none")
     assert evaluation.judge(case, KEYWORD, ()).verdict == evaluation.HONEST_NOTHING
-    loose = evaluation.judge(case, KEYWORD, (_hit("JVM-DOC-HO-20481-2026#section-i-exclusions"),))
-    assert loose.verdict == evaluation.NOT_NOTHING and loose.strong_but_wrong
+    exclusions = (_hit("JVM-DOC-HO-20481-2026#section-i-exclusions"),)
+    loose = evaluation.judge(case, KEYWORD, exclusions)
+    assert loose.verdict == evaluation.NOT_NOTHING and not loose.strong_but_wrong
+    assert evaluation.judge(case, ALL_STRONG, exclusions).strong_but_wrong
 
 
 def test_judging_flags_wrong_documents_and_passages_that_must_never_return(cases):
@@ -169,13 +181,72 @@ def test_judging_flags_wrong_documents_and_passages_that_must_never_return(cases
     assert outcome.forbidden == (later,)
 
 
-def test_once_levels_exist_only_strong_wrong_results_are_strong_but_wrong(cases):
+def test_results_are_judged_with_the_levels_the_page_uses(cases):
     case = _case(cases, "260014-tree-garage-policy")
-    wrong = (_hit("JVM-DOC-HO-20481-2026#agreement", score=0.2),)
-    weak = evaluation.Method("keyword", lambda *_: (), strength=lambda hit: "weak")
-    strong = evaluation.Method("keyword", lambda *_: (), strength=lambda hit: "strong")
-    assert not evaluation.judge(case, weak, wrong).strong_but_wrong
-    assert evaluation.judge(case, strong, wrong).strong_but_wrong
+    right = "JVM-DOC-HO-20481-2026#section-i-perils-insured-against"
+    wrong = "JVM-DOC-HO-20481-2026#agreement"
+    levels = Levels("keyword", show_keyword=1.0, strong_keyword=3.0)
+    method = evaluation.Method("keyword", _nothing, levels=levels)
+    hidden = evaluation.judge(case, method, (_hit(wrong, 0.5), _hit(right, 2.0)))
+    assert [h.passage.passage_id for h in hidden.hits] == [right], "below the show level"
+    assert hidden.verdict == evaluation.FOUND_FIRST and hidden.hits[0].strength == "weak"
+    assert len(hidden.candidates) == 2, "the unmarked candidates are kept for trying levels"
+    strong_wrong = evaluation.judge(case, method, (_hit(wrong, 3.5), _hit(right, 2.0)))
+    assert strong_wrong.strong_but_wrong and strong_wrong.hits[0].strength == "strong"
+    weak_wrong = evaluation.judge(case, method, (_hit(wrong, 2.5), _hit(right, 2.0)))
+    assert not weak_wrong.strong_but_wrong
+
+
+def test_every_method_uses_the_apps_levels_unless_a_test_overrides_them():
+    assert evaluation.keyword_method(SEARCH).page_levels == LEVELS["keyword"]
+    names = {
+        m.name: m.levels_key for m in evaluation.methods_for(SEARCH, meaning=True, rerank=True)
+    }
+    assert names == {
+        "keyword": "keyword",
+        "meaning": "meaning",
+        "combined": "combined",
+        "combined + re-ranking": "reranked",
+    }
+
+
+# --- Choosing the levels from the questions (W2-05) -----------------------------------------------
+
+
+def _outcome(case, *hits):
+    return evaluation.judge(case, KEYWORD, hits)
+
+
+def test_the_show_level_is_the_one_with_most_honest_nothing_hiding_at_most_three(cases):
+    """Four right answers score 1, 2, 3 and 4; the no-answer question's best scores 2.5."""
+
+    right = "JVM-DOC-HO-20481-2026#section-i-perils-insured-against"
+    answered = _case(cases, "260014-tree-garage-policy")
+    nothing = _case(cases, "260014-drain-backup-none")
+    outcomes = [_outcome(answered, _hit(right, score)) for score in (1.0, 2.0, 3.0, 4.0)]
+    outcomes.append(_outcome(nothing, _hit("JVM-DOC-HO-20481-2026#agreement", 2.5)))
+    choice = evaluation.choose_levels(evaluation.keyword_method(SEARCH), outcomes)
+    # 3.0 hides 2 right answers and finds nothing for the no-answer question; 4.0 too, but it
+    # hides 3 and shows fewer right answers, so 3.0 wins; 4.5 would hide all 4.
+    assert choice.picked.show_keyword == 3.0
+    tried = {t.levels.show_keyword: t for t in choice.show_tries}
+    assert tried[3.0].right_hidden == 2 and tried[3.0].honest_nothing == 1
+    assert tried[4.5].right_hidden == 4
+    # Strong: the lowest level where at most 1 in 10 strong first results is wrong.
+    assert choice.picked.strong_keyword == 0.5
+    assert choice.answerable == 4 and choice.no_answer == 1
+
+
+def test_the_strong_level_is_raised_until_few_strong_results_are_wrong(cases):
+    right = "JVM-DOC-HO-20481-2026#section-i-perils-insured-against"
+    wrong = "JVM-DOC-HO-20481-2026#agreement"
+    answered = _case(cases, "260014-tree-garage-policy")
+    outcomes = [_outcome(answered, _hit(right, 5.0)) for _ in range(5)]
+    outcomes += [_outcome(answered, _hit(wrong, 3.0), _hit(right, 2.0)) for _ in range(2)]
+    choice = evaluation.choose_levels(evaluation.keyword_method(SEARCH), outcomes)
+    assert choice.picked.strong_keyword == 3.5, "3.0 would mark two wrong first results strong"
+    tried = {t.levels.strong_keyword: t for t in choice.strong_tries}
+    assert tried[3.0].strong_wrong == 2 and tried[3.5].strong_wrong == 0
 
 
 # --- The keyword run ----------------------------------------------------------------------------
@@ -193,6 +264,7 @@ def report(cases, database):
         passages=PASSAGES,
         evidence=evaluation.run_evidence_cases(database),
         not_run=["meaning-based and combined search (W2-02)"],
+        choices={},
     )
 
 
@@ -236,7 +308,7 @@ def test_terminal_summary_lists_every_question_then_the_strong_but_wrong_then_to
         assert outcome.case.case_id in text
     assert text.index("Marked strong, but wrong") < text.index("Totals:")
     assert text.index("260014-tree-garage-caller") < text.index("Totals:")
-    assert "levels: not set yet (W2-05)" in text
+    assert "levels the page uses: shown if keyword score" in text
     assert "evidence tests" in text and "not run: meaning-based" in text
     assert "\u00b7" not in text
 
@@ -286,3 +358,26 @@ def test_a_loss_date_outside_every_term_is_reported_as_a_set_mistake(cases):
     assert evaluation.case_set_problems([moved], PASSAGES) == [
         "61247-drain-after-amendment: document in force is none, not JVM-DOC-HO-61247-2026-A1"
     ]
+
+
+def test_the_report_writes_down_the_levels_the_rules_pick(report, cases):
+    method = report.methods[0]
+    report.choices = {"keyword": evaluation.choose_levels(method, report.outcomes["keyword"])}
+    try:
+        text = evaluation.summarise(report)
+        assert "== strong and weak levels (W2-05) ==" in text
+        assert "rule: Show level" in text and "rule: Strong level" in text
+        assert "the rules pick:" in text and "the page uses:" in text
+        assert ("WARNING" in text) != report.choices["keyword"].matches_page
+        page = evaluation.render_html(report, cases)
+        assert "Strong and weak levels (W2-05)" in page
+        assert "Every show level tried" in page and 'class="picked"' in page
+    finally:
+        report.choices = {}
+
+
+def test_the_keyword_levels_in_the_app_are_what_the_rules_pick(report):
+    """Changing a level by hand, or the question set, without re-running the report fails here."""
+
+    choice = evaluation.choose_levels(report.methods[0], report.outcomes["keyword"])
+    assert choice.picked == LEVELS["keyword"]

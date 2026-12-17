@@ -213,7 +213,10 @@ def test_claim_260014_reads_the_original_not_the_later_amendment(search):
 
 
 def test_claim_250871_reads_the_0719_form_roof_wording(search):
-    result = search.search("JVM-HO-17254", date(2025, 7, 19), "how is the roof paid out")
+    # Before levels: this checks which wording is searched, not how strong a match it is.
+    result = search.search(
+        "JVM-HO-17254", date(2025, 7, 19), "how is the roof paid out", apply_levels=False
+    )
     assert result.document.doc_id == "JVM-DOC-HO-17254-2024"
     assert all(hit.passage.form_number == "JV-HO 3 (07/19)" for hit in result.hits)
     texts = " ".join(hit.passage.text for hit in result.hits)
