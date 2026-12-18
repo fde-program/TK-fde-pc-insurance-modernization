@@ -42,6 +42,7 @@ uv run python -m scripts.check_docs        # required docs exist + local md link
 uv run python -m scripts.ask_claims --mode local   # claim-assistant demo transcript, no network
 uv run python -m scripts.eval_claims               # claim-assistant regression set (local rules; --mode gateway or --mode bedrock, --repeat 2, for the model)
 uv run python -m scripts.eval_policy_search        # policy search test questions (W2-07); every miss side by side in .local/policy-search-eval.html (--mode titan adds meaning + combined; --rerank adds Haiku re-ranking off vs on, one call per question; also picks the strong/weak levels by its written rules and warns if the app's differ)
+uv run python -m scripts.policy_data_findings        # every figure in docs/week-2/data-findings.md, from the files (W2-09; no names, no network)
 uv run python -m scripts.show_config               # what the app will use after reading .env (key hidden)
 ```
 

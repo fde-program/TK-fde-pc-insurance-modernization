@@ -1,6 +1,6 @@
 # Week 2 · What we found in the policy data
 
-For Gareth Holloway (Policy Library) and Dana Whitfield (Claims Operations). Ticket: [W2-09](../tickets/W2-09-what-we-found-in-the-policy-data.md). Checked on 12/15/2026 against the files in this repository: 215 policy documents under `fixtures/policy_documents/`, the seeded claims, and the three Polaris extracts. All data is fictional.
+For Gareth Holloway (Policy Library) and Dana Whitfield (Claims Operations). Ticket: [W2-09](../tickets/W2-09-what-we-found-in-the-policy-data.md). Checked on 12/15/2026 and rechecked on 12/17/2026 against the files in this repository: 215 policy documents under `fixtures/policy_documents/`, the seeded claims, and the three Polaris extracts. All data is fictional. Every figure here can be reproduced with one command (see [How to check these figures](#how-to-check-these-figures)).
 
 ## Summary
 
@@ -37,16 +37,16 @@ We keep the three cases and run them, labelled as evidence tests. The policy-wor
 | --- | --- |
 | Policy documents | 215 (182 first terms, 22 renewals, 11 mid-term amendments) |
 | Policies they cover | 182 (131 homeowners, 51 personal auto), in Oregon, Washington and Pennsylvania |
-| Policies the desk knows (seed + Polaris extracts) | 5 |
+| Policies the desk knows (seed + Polaris extracts) | 6 |
 | Of those, with **no** policy document | 1: `JVM-HO-22118` (in Polaris extract 0043) |
-| Documents for policies the desk doesn't know | 177 |
+| Policies the desk doesn't know, but with a document | 177 (209 documents) |
 
 - A claim on `JVM-HO-22118` would have no wording to search. The search must say "no policy document on file", not return nothing silently.
 - The fixture README says the full Polaris book is about 120,000 policies, and this is a sample. The ratio of policies with no document in the full book is unknown. **Question for Gareth:** is the missing document expected, and who can supply it?
 
 ## 3. Most of the wording is the same
 
-- 164 homeowners documents have the same six wording sections (Agreement, Property coverages, Perils insured against, Exclusions, Conditions, Liability coverages), almost word for word.
+- All 164 homeowners documents have the same six wording sections (Agreement, Property coverages, Perils insured against, Exclusions, Conditions, Liability coverages). Across all 164, those six sections come in only 2 different texts: one per edition of the form (see 4).
 - So a search that ranks passages across all documents would often return a correct-looking passage from another customer's policy, and nobody reading it could tell.
 - What this means for the build: the search first narrows down to the claim's policy and the version in force on the loss date, and only then ranks passages (W2-03, W2-04).
 
@@ -64,7 +64,23 @@ We keep the three cases and run them, labelled as evidence tests. The policy-wor
 
 The seeded hail claim `JVM-CL-250871` is on the **07/19** edition (`JVM-DOC-HO-17254-2024`). A search that returned the current form's roof wording would give the adjuster the wrong settlement rule.
 
-**Mid-term amendments.** There are 11 amended versions (`-A1`), each with its own effective date. For example, `JVM-DOC-HO-20481-2026-A1` raises Coverage A from 10/28/2026. The wind claim `JVM-CL-260014` had its loss on 10/24/2026, so the original version applies.
+**Mid-term amendments.** There are 11 amended versions (`-A1`), each with its own effective date. Each replaces the original version of the same term from that date. A loss before the date still reads the original. For example, `JVM-DOC-HO-20481-2026-A1` raises Coverage A from 10/28/2026. The wind claim `JVM-CL-260014` had its loss on 10/24/2026, so the original version applies.
+
+| Amended version | Takes effect | Replaces | Policy term |
+| --- | --- | --- | --- |
+| `JVM-DOC-HO-61247-2026-A1` | 05/31/2026 | `JVM-DOC-HO-61247-2026` | 04/01/2026 to 03/31/2027 |
+| `JVM-DOC-HO-34968-2026-A1` | 06/17/2026 | `JVM-DOC-HO-34968-2026` | 01/01/2026 to 12/31/2026 |
+| `JVM-DOC-HO-61060-2026-A1` | 06/24/2026 | `JVM-DOC-HO-61060-2026` | 04/10/2026 to 04/09/2027 |
+| `JVM-DOC-HO-59508-2026-A1` | 07/15/2026 | `JVM-DOC-HO-59508-2026` | 02/20/2026 to 02/19/2027 |
+| `JVM-DOC-HO-37112-2026-A1` | 07/31/2026 | `JVM-DOC-HO-37112-2026` | 05/15/2026 to 05/14/2027 |
+| `JVM-DOC-HO-49333-2026-A1` | 10/06/2026 | `JVM-DOC-HO-49333-2026` | 05/01/2026 to 04/30/2027 |
+| `JVM-DOC-HO-20481-2026-A1` | 10/28/2026 | `JVM-DOC-HO-20481-2026` | 01/01/2026 to 12/31/2026 |
+| `JVM-DOC-HO-42699-2026-A1` | 11/19/2026 | `JVM-DOC-HO-42699-2026` | 08/05/2026 to 08/04/2027 |
+| `JVM-DOC-HO-57058-2026-A1` | 03/11/2027 | `JVM-DOC-HO-57058-2026` | 10/20/2026 to 10/19/2027 |
+| `JVM-DOC-HO-36699-2026-A1` | 05/05/2027 | `JVM-DOC-HO-36699-2026` | 10/25/2026 to 10/24/2027 |
+| `JVM-DOC-HO-54059-2026-A1` | 05/24/2027 | `JVM-DOC-HO-54059-2026` | 11/25/2026 to 11/24/2027 |
+
+All 11 are homeowners policies. The last 3 take effect in 2027, so a claim reported today on those policies still reads the original version. The search lists a later amendment as "not in force" and never searches it (W2-04).
 
 **State amendatory endorsements.** Oregon, Washington and Pennsylvania each have their own, for example on cancellation notice periods and wildfire smoke.
 
@@ -87,3 +103,17 @@ Checked across all 215 documents:
 - Every endorsement listed on a declarations page has its wording attached, and nothing extra is attached.
 - Every state amendatory endorsement matches the state of the address.
 - No policy has a gap or an overlap between terms. Every amendment points to a document that exists.
+
+## How to check these figures
+
+Every figure above comes from the files in this repository. To reproduce them:
+
+```bash
+uv run python -m scripts.policy_data_findings
+```
+
+It reads the policy documents, the Polaris extracts, the seed and the contractor's test questions, and prints each figure in the order of this note: the counts, both editions and the clauses that differ, the full amendments list and the consistency checks. It prints no names, addresses or amounts, and calls no model. For example, the line `4. Homeowners editions: 07/19 = 13, 01/24 = 151` is the count of documents on each form.
+
+`tests/test_policy_data_findings.py` runs the same script and fails if a figure in this note no longer matches the files, so the note can't go stale without anyone noticing.
+
+Since W2-08, an answer from the claim assistant quotes the exact passage it relied on, from the version in force on the loss date. So the differences in 4 show up as different quoted wording, never as a silent mix of editions.
