@@ -55,7 +55,11 @@
     {% if not assistant_answer.grounded %}<p class="constraint-note constraint-note--warning">No source in this claim's record supports this answer. Treat it as unverified.</p>{% endif %}
     {% if assistant_answer.citations %}
     <div class="assistant-sources"><h3>Sources used</h3><ul class="citation-list">
-      {% for citation in assistant_answer.citations %}<li>{% if citation.href %}<a href="{{ citation.href }}"><code>{{ citation.source_id }}</code></a>{% else %}<code>{{ citation.source_id }}</code>{% endif %} <span>{{ citation.title }}</span></li>{% endfor %}
+      {% for citation in assistant_answer.citations %}{% if citation.opens_passage %}<li class="citation-passage" data-citation-passage="{{ citation.source_id }}"><details><summary><strong>{{ citation.title }}</strong> <code>{{ citation.document_id }}</code></summary>
+        <p class="citation-passage__meta">Document <code>{{ citation.document_id }}</code>{% if citation.edition %}, edition {{ citation.edition }}{% endif %}, in force {{ citation.in_force }}. Quoted word for word from the policy document.</p>
+        <div class="passage-text">{% for line in citation.lines %}<p>{% if line.prefix %}<span class="passage-prefix">{{ line.prefix }}</span> {% endif %}{% for s in line.segments %}{% if s.strong %}<strong>{{ s.text }}</strong>{% else %}{{ s.text }}{% endif %}{% endfor %}</p>{% endfor %}</div>
+        <p class="citation-passage__id"><code>{{ citation.source_id }}</code></p>
+      </details></li>{% else %}<li>{% if citation.href %}<a href="{{ citation.href }}"><code>{{ citation.source_id }}</code></a>{% else %}<code>{{ citation.source_id }}</code>{% endif %} <span>{{ citation.title }}</span></li>{% endif %}{% endfor %}
     </ul></div>
     {% endif %}
     {% if assistant_answer.uncertainty %}<p class="assistant-uncertainty"><strong>Uncertainty:</strong> {{ assistant_answer.uncertainty }}</p>{% endif %}

@@ -42,6 +42,7 @@ from app.modernization.policy_documents import (
 from app.modernization.policy_embeddings import (
     EmbeddingUnavailable,
     MeaningIndex,
+    meaning_index_from_settings,
     similarity,
 )
 from app.modernization.policy_levels import WEAK, WEAK_NOTE, levels_for
@@ -50,6 +51,7 @@ from app.modernization.policy_rerank import (
     Candidate,
     Reranker,
     RerankUnavailable,
+    reranker_from_settings,
 )
 
 ENDORSEMENTS_HEADING = "Endorsements attached"
@@ -511,6 +513,14 @@ class PolicySearch:
             )
         hits.sort(key=lambda hit: -hit.score)
         return hits
+
+
+def policy_search_from_settings(meaning_mode: str, rerank_mode: str) -> PolicySearch:
+    """The search the page and the claim assistant share, set up from the two switches."""
+
+    meaning, meaning_off_reason = meaning_index_from_settings(meaning_mode)
+    reranker, _ = reranker_from_settings(rerank_mode)
+    return PolicySearch(meaning=meaning, meaning_off_reason=meaning_off_reason, reranker=reranker)
 
 
 def _fuse(keyword: list[SearchHit], meaning: list[SearchHit], depth: int) -> list[SearchHit]:

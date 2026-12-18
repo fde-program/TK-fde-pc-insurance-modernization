@@ -43,6 +43,7 @@ from app.config import (
 )
 from app.modernization import model_log
 from app.modernization.claim_context import ClaimPacket, Source, build_claim_packet
+from app.modernization.policy_search import DisplayLine, PolicySearch, display_lines
 from app.modernization.prompts import CORRECTION_TEMPLATE, PROMPT_VERSION, SYSTEM_PROMPT
 from app.modernization.usage import (
     TokenUsage,
@@ -151,6 +152,21 @@ class Citation:
     kind: str
     title: str
     href: str | None
+    # Policy passages only (W2-08): what the page opens in place, word for word.
+    text: str = ""
+    document_id: str = ""
+    edition: str = ""
+    in_force: str = ""
+
+    @property
+    def opens_passage(self) -> bool:
+        return bool(self.text and self.document_id)
+
+    @property
+    def lines(self) -> tuple[DisplayLine, ...]:
+        """The passage as the policy search panel shows it, every word kept, nothing marked."""
+
+        return display_lines(self.text, frozenset())
 
 
 @dataclass(frozen=True, slots=True)
@@ -989,6 +1005,16 @@ class LocalAnswerer:
         wants_wording = any(
             word in question.lower() for word in ("exclu", "covered", "peril", "wording", "policy")
         )
+        has_wording = any(item.kind == "policy_wording" for item in packet.sources)
+        if wants_wording and packet.policy_searched and not has_wording:
+            # W2-08: the policy search found nothing for this question; say so, never guess.
+            return self._raw(
+                "The policy passages found by the search do not cover this question. Browse the "
+                "policy's forms under Search this claim's policy.",
+                [],
+                "No policy passage matched the question.",
+                status="not_in_record",
+            )
         scored = []
         for item in packet.sources:
             if item.kind == "coverage":
@@ -1037,6 +1063,32 @@ def _credentials_configured() -> bool:
     return any(os.getenv(name) for name in BEDROCK_CREDENTIAL_VARS)
 
 
+def _citation(packet: ClaimPacket, source: Source, href: str | None) -> Citation:
+    """A citation; a policy passage also carries its exact wording and where it comes from."""
+
+    passage = packet.passages.get(source.source_id)
+    document = packet.policy_document
+    if passage is None or document is None or passage.doc_id != document.doc_id:
+        return Citation(source.source_id, source.kind, source.title, href)
+    edition = _EDITION_RE.search(passage.form_number)
+    return Citation(
+        source.source_id,
+        source.kind,
+        passage.label,
+        None,
+        text=passage.text,
+        document_id=document.doc_id,
+        edition=edition.group(1) if edition else "",
+        in_force=(
+            f"{document.effective_from.strftime('%m/%d/%Y')} to "
+            f"{document.term_end.strftime('%m/%d/%Y')}"
+        ),
+    )
+
+
+_EDITION_RE = re.compile(r"\((\d{2}/\d{2})\)")
+
+
 class ClaimAssistant:
     def __init__(
         self,
@@ -1050,6 +1102,7 @@ class ClaimAssistant:
         ledger: UsageLedger | None = None,
         timeout_seconds: float = DEFAULT_MODEL_TIMEOUT_SECONDS,
         max_tokens: int = DEFAULT_MODEL_MAX_TOKENS,
+        policy_search: PolicySearch | None = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown assistant mode {mode!r}; expected one of {MODES}.")
@@ -1064,6 +1117,9 @@ class ClaimAssistant:
         self.ledger = ledger or UsageLedger()
         self.timeout_seconds = timeout_seconds
         self.max_tokens = max_tokens
+        # W2-08: with a policy search, the packet holds only the passages it finds for the
+        # question; without one (older callers), the whole wording as in Week 1.
+        self.policy_search = policy_search
 
     @property
     def enabled(self) -> bool:
@@ -1105,10 +1161,17 @@ class ClaimAssistant:
         if not self.enabled:
             return None
         question = " ".join(question.split())[:MAX_QUESTION_LENGTH]
-        packet = build_claim_packet(self.repositories, claim_number)
+        declined = bool(DECISION_REQUEST_RE.search(question))
+        packet = build_claim_packet(
+            self.repositories,
+            claim_number,
+            # A declined question is never searched: no model call at all.
+            question=None if declined else question,
+            policy_search=self.policy_search,
+        )
         if packet is None:
             return None
-        if DECISION_REQUEST_RE.search(question):
+        if declined:
             model_log.log_outcome(feature, "declined by the decision guard (no model call)")
             return ClaimAnswer(
                 claim_number=packet.claim_number,
@@ -1230,7 +1293,7 @@ class ClaimAssistant:
                 dropped.append(source_id)
                 continue
             href = f"#{source_id}" if source.kind == "evidence" else None
-            citations.append(Citation(source_id, source.kind, source.title, href))
+            citations.append(_citation(packet, source, href))
         return ClaimAnswer(
             claim_number=packet.claim_number,
             question=question,
