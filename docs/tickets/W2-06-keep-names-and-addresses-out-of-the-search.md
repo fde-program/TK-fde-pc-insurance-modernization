@@ -1,6 +1,6 @@
 # W2-06 · Keep names and addresses out of the search
 
-**Status:** Proposed · **For:** policyholders, compliance · **Size:** S · **Depends on:** W2-01
+**Status:** Approved by Tomás Reyes, 12/16 · **For:** policyholders, compliance · **Size:** S · **Depends on:** W2-01
 
 ## Who it helps
 

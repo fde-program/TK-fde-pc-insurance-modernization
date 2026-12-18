@@ -13,11 +13,11 @@ Spec and user stories: [Week 2 spec](../week-2/spec.md). What we found in the da
 | [W2-03 · Never another policy's documents](W2-03-never-another-policys-documents.md) | Policy Library, compliance | S | Approved |
 | [W2-04 · The version in force on the loss date](W2-04-the-version-in-force-on-the-loss-date.md) | Adjusters | S | Approved |
 | [W2-05 · Say when nothing is found](W2-05-say-when-nothing-is-found.md) | Adjusters | S | Approved |
-| [W2-06 · Keep names and addresses out of the search](W2-06-keep-names-and-addresses-out-of-the-search.md) | Policyholders, compliance | S | Proposed |
-| [W2-07 · Our own test questions, with every miss shown](W2-07-our-own-test-questions-with-every-miss-shown.md) | Policy Library, Claims Operations | M | Proposed |
-| [W2-08 · Answers cite the exact policy passage](W2-08-answers-cite-the-exact-policy-passage.md) | Supervisors, adjusters | M | Proposed |
-| [W2-09 · What we found in the policy data](W2-09-what-we-found-in-the-policy-data.md) | Policy Library, Claims Operations | S | Proposed |
-| [W2-10 · Week 2 demo and read-out](W2-10-week-2-demo-and-read-out.md) | Dana, Gareth, sign-off reviewers | S | Proposed |
+| [W2-06 · Keep names and addresses out of the search](W2-06-keep-names-and-addresses-out-of-the-search.md) | Policyholders, compliance | S | Approved |
+| [W2-07 · Our own test questions, with every miss shown](W2-07-our-own-test-questions-with-every-miss-shown.md) | Policy Library, Claims Operations | M | Approved |
+| [W2-08 · Answers cite the exact policy passage](W2-08-answers-cite-the-exact-policy-passage.md) | Supervisors, adjusters | M | Approved |
+| [W2-09 · What we found in the policy data](W2-09-what-we-found-in-the-policy-data.md) | Policy Library, Claims Operations | S | Approved |
+| [W2-10 · Week 2 demo and read-out](W2-10-week-2-demo-and-read-out.md) | Dana, Gareth, sign-off reviewers | S | Approved |
 
 ## Week 1 · Read-only claim assistant
 

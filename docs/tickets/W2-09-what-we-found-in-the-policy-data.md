@@ -1,6 +1,6 @@
 # W2-09 · What we found in the policy data
 
-**Status:** Proposed · **For:** Policy Library, Claims Operations · **Size:** S
+**Status:** Approved by Tomás Reyes, 12/16 · **For:** Policy Library, Claims Operations · **Size:** S
 
 ## Who it helps
 

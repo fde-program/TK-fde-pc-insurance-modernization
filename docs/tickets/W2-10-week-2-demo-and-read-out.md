@@ -1,6 +1,6 @@
 # W2-10 · Week 2 demo and read-out
 
-**Status:** Proposed · **For:** Dana, Gareth, sign-off reviewers · **Size:** S · **Depends on:** all Week 2 tickets
+**Status:** Approved by Tomás Reyes, 12/16 · **For:** Dana, Gareth, sign-off reviewers · **Size:** S · **Depends on:** all Week 2 tickets
 
 ## Who it helps
 

@@ -1,6 +1,6 @@
 # W2-08 · Answers cite the exact policy passage
 
-**Status:** Proposed · **For:** the desk (supervisors and adjusters) · **Size:** M · **Depends on:** W2-02, W2-05
+**Status:** Approved by Tomás Reyes, 12/16 · **For:** the desk (supervisors and adjusters) · **Size:** M · **Depends on:** W2-02, W2-05
 
 ## Who it helps
 

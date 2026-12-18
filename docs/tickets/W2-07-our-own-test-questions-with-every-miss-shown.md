@@ -1,6 +1,6 @@
 # W2-07 · Our own test questions, with every miss shown
 
-**Status:** Proposed · **For:** Policy Library, Claims Operations · **Size:** M · **Depends on:** W2-01
+**Status:** Approved by Tomás Reyes, 12/16 · **For:** Policy Library, Claims Operations · **Size:** M · **Depends on:** W2-01
 
 ## Who it helps
 
