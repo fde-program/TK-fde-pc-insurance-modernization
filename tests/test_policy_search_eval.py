@@ -247,8 +247,10 @@ def test_the_show_level_is_the_one_with_most_honest_nothing_hiding_at_most_three
     tried = {t.levels.show_keyword: t for t in choice.show_tries}
     assert tried[3.0].right_hidden == 2 and tried[3.0].honest_nothing == 1
     assert tried[4.5].right_hidden == 4
-    # Strong: the lowest level where at most 1 in 10 strong first results is wrong.
-    assert choice.picked.strong_keyword == 0.5
+    # Strong: the lowest level, never below the show level, where at most 1 in 10 strong first
+    # results is wrong. Every shown result here is right, so that is the show level itself.
+    assert choice.picked.strong_keyword == 3.0
+    assert min(t.levels.strong_keyword for t in choice.strong_tries) == 3.0
     assert choice.answerable == 4 and choice.no_answer == 1
 
 
@@ -262,6 +264,30 @@ def test_the_strong_level_is_raised_until_few_strong_results_are_wrong(cases):
     assert choice.picked.strong_keyword == 3.5, "3.0 would mark two wrong first results strong"
     tried = {t.levels.strong_keyword: t for t in choice.strong_tries}
     assert tried[3.0].strong_wrong == 2 and tried[3.5].strong_wrong == 0
+
+
+def test_the_strong_level_is_never_tried_below_the_show_level():
+    for key, show in (
+        ("keyword", Levels("keyword", show_keyword=1.5)),
+        ("meaning", Levels("meaning", show_similarity=0.075)),
+        ("combined", Levels("combined", show_similarity=0.075, show_keyword=2.0)),
+        ("reranked", Levels("reranked")),
+    ):
+        tries = evaluation._with_strong(show, key)
+        assert tries, key
+        for levels in tries:
+            if key == "keyword":
+                assert levels.strong_keyword >= show.show_keyword
+            else:
+                assert levels.strong_similarity >= (show.show_similarity or 0.0), key
+
+
+def test_the_apps_strong_levels_are_never_below_their_show_levels():
+    for key, levels in LEVELS.items():
+        if levels.strong_keyword is not None and levels.show_keyword is not None:
+            assert levels.strong_keyword >= levels.show_keyword, key
+        if levels.strong_similarity is not None and levels.show_similarity is not None:
+            assert levels.strong_similarity >= levels.show_similarity, key
 
 
 # --- The keyword run ----------------------------------------------------------------------------

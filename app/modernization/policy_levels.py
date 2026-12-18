@@ -34,9 +34,9 @@ CHOICE_RULES = (
     "Show level: of the levels that hide at most 3 of the right answers the method would "
     "otherwise show, the one with the most honest 'nothing found', then the most right answers "
     "still shown, then the stricter level.",
-    "Strong level: the lowest level at which at most 1 in 10 first results marked strong is "
-    "wrong, with at least one right first result still marked strong. If no level manages "
-    "that, nothing is marked strong.",
+    "Strong level: the lowest level, never below the show level, at which at most 1 in 10 "
+    "first results marked strong is wrong, with at least one right first result still marked "
+    "strong. If no level manages that, nothing is marked strong.",
 )
 
 MAX_RIGHT_HIDDEN = 3

@@ -452,9 +452,17 @@ def _show_candidates(key: str) -> list[Levels]:
 
 
 def _with_strong(show: Levels, key: str) -> list[Levels]:
+    """Strong levels to try with the chosen show level: never below it.
+
+    A strong level below the show level would read as laxer than what is shown at all, and
+    (for combined) would mark results that are shown only by the keyword escape as strong.
+    """
+
     if key == "keyword":
-        return [replace(show, strong_keyword=k) for k in _KEYWORD_SCORES]
-    return [replace(show, strong_similarity=s) for s in _SIMILARITIES]
+        floor = show.show_keyword or 0.0
+        return [replace(show, strong_keyword=k) for k in _KEYWORD_SCORES if k >= floor]
+    floor = show.show_similarity or 0.0
+    return [replace(show, strong_similarity=s) for s in _SIMILARITIES if s >= floor]
 
 
 def choose_levels(method: Method, outcomes: list[Outcome]) -> LevelChoice:
@@ -462,8 +470,9 @@ def choose_levels(method: Method, outcomes: list[Outcome]) -> LevelChoice:
 
     Show level: of the levels that hide at most ``MAX_RIGHT_HIDDEN`` right answers, the one
     with the most honest "nothing found", then the most right answers shown, then the higher
-    level. Strong level: the lowest at which at most ``MAX_STRONG_WRONG_SHARE`` of the first
-    results marked strong are wrong and at least one right first result is marked strong.
+    level. Strong level: the lowest, at or above the show level, at which at most
+    ``MAX_STRONG_WRONG_SHARE`` of the first results marked strong are wrong and at least one
+    right first result is marked strong.
     """
 
     key = method.levels_key
