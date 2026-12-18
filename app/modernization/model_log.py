@@ -3,9 +3,9 @@
 Turn it on with LOSS_DESK_MODEL_LOG in .env (or the shell):
 
 - ``off`` (default): nothing is written.
-- ``on``: one line per Bedrock HTTP call (model, HTTP status, AWS error code, stop reason,
-  latency, token counts, AWS request id) and one line per question (model answered, or why
-  the local rules answered instead).
+- ``on``: one line per Bedrock or FDE gateway HTTP call (model, HTTP status, error code or
+  type, stop reason, latency, token counts, request id) and one line per question (model
+  answered, or why the local rules answered instead).
 - ``verbose``: as ``on``, plus the network error detail when no HTTP reply came back (the
   endpoint URL and the kind of failure). AWS error message text is never logged, at any level:
   it can echo parts of the request, which may carry claim text.
@@ -90,6 +90,55 @@ def log_call_unreachable(model: str, error: Exception, latency_ms: int) -> None:
 
     line = (
         f"bedrock call FAILED no-response error={type(error).__name__} "
+        f"model={model} latency={latency_ms}ms"
+    )
+    if verbose():
+        line += f" detail={str(error)[:300]!r}"
+    logger.warning(line)
+
+
+def log_gateway_ok(
+    model: str, stop_reason: str, usage, latency_ms: int, request_id: str | None
+) -> None:
+    """One FDE gateway call that returned a reply. ``usage`` is a ``TokenUsage``."""
+
+    logger.info(
+        "gateway call OK http=200 model=%s stop=%s latency=%dms tokens in=%s out=%s "
+        "cache_read=%s cache_write=%s request_id=%s",
+        model,
+        stop_reason or "?",
+        latency_ms,
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.cache_read_tokens,
+        usage.cache_write_tokens,
+        request_id or "-",
+    )
+
+
+def log_gateway_error(
+    model: str, status: int, error_type: str, latency_ms: int, request_id: str | None
+) -> None:
+    """A gateway error reply: HTTP status and error type only (e.g. 429 rate_limit_error).
+
+    Never the error message: like AWS messages, it can echo request content.
+    """
+
+    logger.warning(
+        "gateway call FAILED http=%s type=%s model=%s latency=%dms request_id=%s",
+        status,
+        error_type or "?",
+        model,
+        latency_ms,
+        request_id or "-",
+    )
+
+
+def log_gateway_unreachable(model: str, error: Exception, latency_ms: int) -> None:
+    """No HTTP reply from the gateway: network, address or timeout errors."""
+
+    line = (
+        f"gateway call FAILED no-response error={type(error).__name__} "
         f"model={model} latency={latency_ms}ms"
     )
     if verbose():

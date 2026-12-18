@@ -4,8 +4,10 @@
 ``app.modernization.claim_context``. It never writes to the database, never changes claim state
 and never recommends an approval or denial; those stay with the adjuster.
 
-Two answerers share one contract:
+Three answerers share one contract:
 
+- ``GatewayAnswerer`` calls Claude Haiku through the FDE program model gateway (Anthropic
+  Messages API, learner's own key), forcing a structured answer through a single tool.
 - ``BedrockAnswerer`` calls a model on Amazon Bedrock through the Converse API (default
   Amazon Nova Lite), forcing a structured answer through a single tool.
 - ``LocalAnswerer`` is a deterministic, rule-based fallback that needs no network or key.
@@ -32,19 +34,36 @@ from app.config import (
     BEDROCK_CREDENTIAL_VARS,
     DEFAULT_MODEL_MAX_TOKENS,
     DEFAULT_MODEL_TIMEOUT_SECONDS,
+    GATEWAY_BEDROCK_REGION,
+    GATEWAY_KEY_VAR,
+    GATEWAY_URL_VAR,
+    bedrock_via_gateway,
+    gateway_bedrock_endpoint,
+    gateway_configured,
 )
 from app.modernization import model_log
 from app.modernization.claim_context import ClaimPacket, Source, build_claim_packet
+from app.modernization.policy_search import DisplayLine, PolicySearch, display_lines
 from app.modernization.prompts import CORRECTION_TEMPLATE, PROMPT_VERSION, SYSTEM_PROMPT
 from app.modernization.usage import (
     TokenUsage,
     UsageLedger,
     UsageRecord,
     bedrock_usage,
+    gateway_usage,
 )
 from app.repositories import Repositories
 
 NOVA_LITE_MODEL = "us.amazon.nova-lite-v1:0"
+# The FDE gateway serves one model. Its doc (docs/model-access.md on the program repo) still
+# says claude-haiku-4-5, but the live gateway answers 400 for anything but claude-haiku-5-5.
+GATEWAY_MODEL = "claude-haiku-5-5"
+# The gateway refuses max_tokens above 1024, so the answer room is capped there.
+GATEWAY_MAX_TOKENS = 1024
+# Groups this feature's requests in the program's gateway traces. A fixed tag, never user data.
+GATEWAY_FEATURE_HEADER = "x-fde-feature"
+GATEWAY_FEATURE_TAG = "loss-desk-claim-qa"
+GATEWAY_PROVIDER = "fde-gateway"
 MAX_QUESTION_LENGTH = 500
 # Token budget for one model call: the estimated request (system prompt, answer tool, claim
 # packet, question) plus the room reserved for the answer (maxTokens) must fit. A claim whose
@@ -53,8 +72,9 @@ MAX_QUESTION_LENGTH = 500
 MODEL_TOKEN_BUDGET = 8000
 # Characters per token for the estimate. Real English text runs near 4; 3 errs on the safe side.
 CHARS_PER_TOKEN_ESTIMATE = 3
-# auto: Bedrock when AWS credentials exist, else local rules. bedrock: always try Bedrock.
-MODES = ("auto", "bedrock", "local", "off")
+# auto: the FDE gateway when its key is set, else Bedrock when AWS credentials exist, else
+# local rules. gateway / bedrock: always try that provider.
+MODES = ("auto", "gateway", "bedrock", "local", "off")
 
 DECISION_REQUEST_RE = re.compile(
     r"\b(should|recommend\w*|advise|ought|would you|can we|do we|is it ok to)\b.{0,60}"
@@ -132,6 +152,21 @@ class Citation:
     kind: str
     title: str
     href: str | None
+    # Policy passages only (W2-08): what the page opens in place, word for word.
+    text: str = ""
+    document_id: str = ""
+    edition: str = ""
+    in_force: str = ""
+
+    @property
+    def opens_passage(self) -> bool:
+        return bool(self.text and self.document_id)
+
+    @property
+    def lines(self) -> tuple[DisplayLine, ...]:
+        """The passage as the policy search panel shows it, every word kept, nothing marked."""
+
+        return display_lines(self.text, frozenset())
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +213,7 @@ REASON_BLOCKED = "the AI safety filter blocked this answer"
 REASON_UNSUPPORTED_FIGURE = "the AI answer gave an amount that is not in this claim's record"
 REASON_TOO_LARGE = "this claim's record is too long for the AI service"
 REASON_DECISION_ADVICE = "the AI answer gave approve or deny advice, which is never shown"
+REASON_DAILY_CAP = "today's AI allowance has been used up; it resets tomorrow"
 
 _BEDROCK_BUSY_CODES = frozenset(
     {"ThrottlingException", "ServiceQuotaExceededException", "TooManyRequestsException"}
@@ -314,21 +350,25 @@ def bedrock_request(
     correction: str | None = None,
     guardrail: dict | None = None,
     max_tokens: int = DEFAULT_MODEL_MAX_TOKENS,
+    cache_points: bool = True,
 ) -> dict:
     """The Converse request, stable prefix first. Built in one place so tests can pin it.
 
     A corrected retry adds one text block after the question, so the cached prefix still hits.
+    ``cache_points=False`` leaves the boundaries out, for the FDE gateway's Bedrock route,
+    which rejects them ("text and your own tools only"); the order stays the same.
     """
 
+    cache = [BEDROCK_CACHE_POINT] if cache_points else []
     request = {
         "modelId": model,
-        "system": [{"text": SYSTEM_PROMPT}, BEDROCK_CACHE_POINT],
+        "system": [{"text": SYSTEM_PROMPT}, *cache],
         "messages": [
             {
                 "role": "user",
                 "content": [
                     {"text": _packet_content(packet)},
-                    BEDROCK_CACHE_POINT,
+                    *cache,
                     {"text": _question_content(question)},
                     *({"text": text} for text in _correction_content(correction)),
                 ],
@@ -343,18 +383,28 @@ def bedrock_request(
 
 
 def estimate_request_tokens(request: dict) -> int:
-    """A deliberately high estimate of the input tokens in a Converse request."""
+    """A deliberately high estimate of the input tokens in a Converse or Messages request."""
 
     text = json.dumps(
-        {key: request[key] for key in ("system", "messages", "toolConfig") if key in request}
+        {
+            key: request[key]
+            for key in ("system", "messages", "toolConfig", "tools")
+            if key in request
+        }
     )
     return math.ceil(len(text) / CHARS_PER_TOKEN_ESTIMATE)
+
+
+def _reserved_answer_tokens(request: dict) -> int:
+    if "inferenceConfig" in request:  # Converse (Bedrock)
+        return request["inferenceConfig"]["maxTokens"]
+    return request["max_tokens"]  # Messages (FDE gateway)
 
 
 def check_token_budget(request: dict, budget: int = MODEL_TOKEN_BUDGET) -> None:
     """Refuse a request whose estimated input plus the reserved answer room exceeds the budget."""
 
-    reserved = request["inferenceConfig"]["maxTokens"]
+    reserved = _reserved_answer_tokens(request)
     estimated = estimate_request_tokens(request)
     if estimated + reserved > budget:
         raise AnswererUnavailable(
@@ -478,7 +528,14 @@ class BedrockAnswerer:
     Credentials and region come from the environment, never from code or files in the repo:
     ``AWS_BEARER_TOKEN_BEDROCK`` (a Bedrock API key) or standard AWS credentials, and
     ``AWS_REGION``.
+
+    With the FDE program's setup (the ``fdeg_`` gateway key in ``AWS_BEARER_TOKEN_BEDROCK`` and
+    ``FDE_GATEWAY_BASE_URL`` set), calls go to the gateway's Bedrock route instead of Amazon.
+    That route takes text and tools only, so cache points and the optional Bedrock guardrail
+    are left out there; every code-side check still runs.
     """
+
+    provider = "bedrock"
 
     def __init__(
         self,
@@ -488,11 +545,16 @@ class BedrockAnswerer:
         max_tokens: int = DEFAULT_MODEL_MAX_TOKENS,
         guardrail: dict | None = None,
         sleep=time.sleep,
+        via_gateway: bool | None = None,
     ) -> None:
         self.model = model
         self.timeout_seconds = timeout_seconds
         self.max_tokens = max_tokens
-        self.guardrail = guardrail if guardrail is not None else bedrock_guardrail_from_env()
+        self.via_gateway = bedrock_via_gateway() if via_gateway is None else via_gateway
+        if self.via_gateway:
+            self.guardrail = None  # the gateway route does not take a guardrail config
+        else:
+            self.guardrail = guardrail if guardrail is not None else bedrock_guardrail_from_env()
         self._sleep = sleep
         self._client = None
 
@@ -505,10 +567,15 @@ class BedrockAnswerer:
                 raise AnswererUnavailable("boto3 is not installed.", REASON_NOT_SET_UP) from exc
             # botocore only reads AWS_DEFAULT_REGION (or a profile), so pass AWS_REGION through.
             region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or None
+            endpoint = None
+            if self.via_gateway:
+                endpoint = gateway_bedrock_endpoint()
+                region = region or GATEWAY_BEDROCK_REGION
             try:
                 self._client = boto3.client(
                     "bedrock-runtime",
                     region_name=region,
+                    endpoint_url=endpoint,
                     config=Config(
                         connect_timeout=10,
                         read_timeout=self.timeout_seconds,
@@ -531,7 +598,13 @@ class BedrockAnswerer:
         from botocore.exceptions import BotoCoreError, ClientError
 
         request = bedrock_request(
-            self.model, packet, question, correction, self.guardrail, self.max_tokens
+            self.model,
+            packet,
+            question,
+            correction,
+            self.guardrail,
+            self.max_tokens,
+            cache_points=not self.via_gateway,
         )
         check_token_budget(request)  # before any network call, so an oversized claim costs nothing
         client = self._get_client()
@@ -588,14 +661,231 @@ class BedrockAnswerer:
             if isinstance(tool_use, dict) and tool_use.get("name") == ANSWER_TOOL_NAME:
                 return _raw_from_payload(tool_use.get("input"), "bedrock", self.model)
         text = "".join(block["text"] for block in blocks if isinstance(block.get("text"), str))
-        match = re.search(r"\{.*\}", text, re.DOTALL)
-        if not match:
-            raise SchemaMismatch("The model answer was not valid JSON (no JSON object found).")
-        try:
-            data = json.loads(match.group(0))
-        except json.JSONDecodeError as exc:
-            raise SchemaMismatch("The model answer was not valid JSON (it did not parse).") from exc
-        return _raw_from_payload(data, "bedrock", self.model)
+        return _raw_from_text(text, "bedrock", self.model)
+
+
+def _raw_from_text(text: str, provider: str, model: str) -> RawAnswer:
+    """The answer when a model wrote JSON as text instead of calling the answer tool."""
+
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if not match:
+        raise SchemaMismatch("The model answer was not valid JSON (no JSON object found).")
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError as exc:
+        raise SchemaMismatch("The model answer was not valid JSON (it did not parse).") from exc
+    return _raw_from_payload(data, provider, model)
+
+
+# The same answer tool in the Anthropic Messages shape. Forced with tool_choice, which Claude
+# Haiku 5.5 accepts; the reply is still validated against ANSWER_SCHEMA in code.
+GATEWAY_ANSWER_TOOL = {
+    "name": ANSWER_TOOL_NAME,
+    "description": ANSWER_TOOL["toolSpec"]["description"],
+    "input_schema": ANSWER_SCHEMA,
+}
+
+
+def _ephemeral() -> dict:
+    return {"type": "ephemeral"}
+
+
+def gateway_request(
+    model: str,
+    packet: ClaimPacket,
+    question: str,
+    correction: str | None = None,
+    max_tokens: int = DEFAULT_MODEL_MAX_TOKENS,
+) -> dict:
+    """The Messages request for the FDE gateway, built in one place so tests can pin it.
+
+    Same order as ``bedrock_request``: the tool and system prompt (identical on every call),
+    a cache boundary, this claim's packet, a cache boundary, then the question. Nothing volatile
+    goes before a boundary. No sampling parameters: the SDK no longer takes them, and Haiku 5.5
+    rejects non-default values.
+    """
+
+    return {
+        "model": model,
+        "max_tokens": min(max_tokens, GATEWAY_MAX_TOKENS),
+        "system": [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": _ephemeral()}],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": _packet_content(packet),
+                        "cache_control": _ephemeral(),
+                    },
+                    {"type": "text", "text": _question_content(question)},
+                    *({"type": "text", "text": text} for text in _correction_content(correction)),
+                ],
+            }
+        ],
+        "tools": [GATEWAY_ANSWER_TOOL],
+        "tool_choice": {"type": "tool", "name": ANSWER_TOOL_NAME},
+        # Haiku 5.5 thinks by default. The answer is a short extraction from the packet, so
+        # thinking is turned off: it would spend the 1024-token answer room and add latency.
+        "thinking": {"type": "disabled"},
+    }
+
+
+_GATEWAY_ERROR_TYPE_RE = re.compile(r"[a-z_]{1,40}")
+
+
+def _gateway_error_type(exc: Exception) -> str:
+    """The error type from a gateway error body (e.g. rate_limit_error), never its message."""
+
+    body = getattr(exc, "body", None)
+    error = body.get("error") if isinstance(body, dict) else None
+    kind = error.get("type") if isinstance(error, dict) else None
+    return kind if isinstance(kind, str) and _GATEWAY_ERROR_TYPE_RE.fullmatch(kind) else ""
+
+
+def _gateway_header(exc: Exception, name: str) -> str:
+    headers = getattr(getattr(exc, "response", None), "headers", None)
+    try:
+        value = headers.get(name) if headers is not None else None
+    except Exception:  # noqa: BLE001 - an odd headers object is just "no header"
+        value = None
+    return value.strip().lower() if isinstance(value, str) else ""
+
+
+def _gateway_plain_reason(status: int) -> str:
+    if status in (429, 529):
+        return REASON_BUSY
+    if status >= 500:
+        return REASON_NO_RESPONSE
+    return REASON_REFUSED
+
+
+class GatewayAnswerer:
+    """Calls Claude Haiku through the FDE program gateway. Raises ``AnswererUnavailable``.
+
+    The gateway speaks the Anthropic Messages API, so the official SDK is used with the
+    gateway's address and the learner's key, both only from the environment
+    (``FDE_GATEWAY_BASE_URL``, ``FDE_GATEWAY_KEY``). Gateway limits: Haiku only, ``max_tokens``
+    up to 1024, no streaming, and a daily spend cap answered with HTTP 429 and
+    ``x-should-retry: false``, which is never retried.
+    """
+
+    provider = GATEWAY_PROVIDER
+
+    def __init__(
+        self,
+        *,
+        model: str = GATEWAY_MODEL,
+        timeout_seconds: float = DEFAULT_MODEL_TIMEOUT_SECONDS,
+        max_tokens: int = DEFAULT_MODEL_MAX_TOKENS,
+        sleep=time.sleep,
+    ) -> None:
+        self.model = model
+        self.timeout_seconds = timeout_seconds
+        self.max_tokens = max_tokens
+        self._sleep = sleep
+        self._client = None
+
+    def _get_client(self):
+        if self._client is None:
+            try:
+                import anthropic
+            except ImportError as exc:  # pragma: no cover - dependency is declared
+                raise AnswererUnavailable(
+                    "The anthropic package is not installed.", REASON_NOT_SET_UP
+                ) from exc
+            base_url = os.getenv(GATEWAY_URL_VAR, "").strip()
+            key = os.getenv(GATEWAY_KEY_VAR, "").strip()
+            if not base_url or not key:
+                raise AnswererUnavailable(
+                    f"The FDE gateway is not set up ({GATEWAY_URL_VAR} and {GATEWAY_KEY_VAR}).",
+                    REASON_NOT_SET_UP,
+                )
+            self._client = anthropic.Anthropic(
+                base_url=base_url,
+                api_key=key,
+                timeout=anthropic.Timeout(self.timeout_seconds, connect=10.0),
+                # The SDK must not retry on its own: _call decides (429 and 5xx, once).
+                max_retries=0,
+            )
+        return self._client
+
+    def answer(self, packet: ClaimPacket, question: str) -> RawAnswer:
+        return _answer_with_retry(self, packet, question, gateway_usage)
+
+    def _call(self, packet: ClaimPacket, question: str, correction: str | None):
+        import anthropic
+
+        request = gateway_request(self.model, packet, question, correction, self.max_tokens)
+        check_token_budget(request)  # before any network call, so an oversized claim costs nothing
+        client = self._get_client()
+        for attempt in range(1 + MAX_TRANSPORT_RETRIES):
+            started = time.monotonic()
+            try:
+                response = client.messages.create(
+                    **request, extra_headers={GATEWAY_FEATURE_HEADER: GATEWAY_FEATURE_TAG}
+                )
+            except anthropic.APIStatusError as exc:
+                status, kind = exc.status_code, _gateway_error_type(exc)
+                model_log.log_gateway_error(
+                    self.model, status, kind, _elapsed_ms(started), getattr(exc, "request_id", None)
+                )
+                if status == 429 and _gateway_header(exc, "x-should-retry") == "false":
+                    # The learner's daily spend cap: retrying cannot help until it resets.
+                    raise AnswererUnavailable(
+                        "The FDE gateway daily spend cap was reached (HTTP 429).", REASON_DAILY_CAP
+                    ) from exc
+                if attempt < MAX_TRANSPORT_RETRIES and (status == 429 or status >= 500):
+                    delay = retry_delay(attempt)
+                    model_log.logger.info("retrying the gateway call once in %.1fs", delay)
+                    self._sleep(delay)
+                    continue
+                # Only the status and error type are surfaced: messages can echo the request.
+                raise AnswererUnavailable(
+                    f"The FDE gateway returned {kind or 'an error'} (HTTP {status}).",
+                    _gateway_plain_reason(status),
+                ) from exc
+            except anthropic.APIConnectionError as exc:  # includes timeouts; never retried
+                model_log.log_gateway_unreachable(self.model, exc, _elapsed_ms(started))
+                raise AnswererUnavailable(
+                    f"The FDE gateway could not be reached ({type(exc).__name__}).",
+                    REASON_NO_RESPONSE,
+                ) from exc
+            model_log.log_gateway_ok(
+                self.model,
+                getattr(response, "stop_reason", None),
+                gateway_usage(response),
+                _elapsed_ms(started),
+                getattr(response, "_request_id", None),
+            )
+            return response
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    def _parse(self, response) -> RawAnswer:
+        stop_reason = getattr(response, "stop_reason", None)
+        if stop_reason == "refusal":
+            # The refused text is discarded, never shown or logged.
+            raise AnswererUnavailable("The model declined to answer.", REASON_BLOCKED)
+        if stop_reason == "max_tokens":
+            raise AnswererUnavailable("The model answer was cut off.")
+        model = getattr(response, "model", None)
+        model = model if isinstance(model, str) and model else self.model
+        content = getattr(response, "content", None)
+        if not isinstance(content, list):
+            raise SchemaMismatch("The model reply had no content list (unexpected reply shape).")
+        for block in content:
+            if (
+                getattr(block, "type", None) == "tool_use"
+                and getattr(block, "name", None) == ANSWER_TOOL_NAME
+            ):
+                return _raw_from_payload(getattr(block, "input", None), GATEWAY_PROVIDER, model)
+        text = "".join(
+            block.text
+            for block in content
+            if getattr(block, "type", None) == "text"
+            and isinstance(getattr(block, "text", None), str)
+        )
+        return _raw_from_text(text, GATEWAY_PROVIDER, model)
 
 
 _TOKEN_RE = re.compile(r"[a-z0-9]{3,}")
@@ -715,6 +1005,16 @@ class LocalAnswerer:
         wants_wording = any(
             word in question.lower() for word in ("exclu", "covered", "peril", "wording", "policy")
         )
+        has_wording = any(item.kind == "policy_wording" for item in packet.sources)
+        if wants_wording and packet.policy_searched and not has_wording:
+            # W2-08: the policy search found nothing for this question; say so, never guess.
+            return self._raw(
+                "The policy passages found by the search do not cover this question. Browse the "
+                "policy's forms under Search this claim's policy.",
+                [],
+                "No policy passage matched the question.",
+                status="not_in_record",
+            )
         scored = []
         for item in packet.sources:
             if item.kind == "coverage":
@@ -763,6 +1063,32 @@ def _credentials_configured() -> bool:
     return any(os.getenv(name) for name in BEDROCK_CREDENTIAL_VARS)
 
 
+def _citation(packet: ClaimPacket, source: Source, href: str | None) -> Citation:
+    """A citation; a policy passage also carries its exact wording and where it comes from."""
+
+    passage = packet.passages.get(source.source_id)
+    document = packet.policy_document
+    if passage is None or document is None or passage.doc_id != document.doc_id:
+        return Citation(source.source_id, source.kind, source.title, href)
+    edition = _EDITION_RE.search(passage.form_number)
+    return Citation(
+        source.source_id,
+        source.kind,
+        passage.label,
+        None,
+        text=passage.text,
+        document_id=document.doc_id,
+        edition=edition.group(1) if edition else "",
+        in_force=(
+            f"{document.effective_from.strftime('%m/%d/%Y')} to "
+            f"{document.term_end.strftime('%m/%d/%Y')}"
+        ),
+    )
+
+
+_EDITION_RE = re.compile(r"\((\d{2}/\d{2})\)")
+
+
 class ClaimAssistant:
     def __init__(
         self,
@@ -770,22 +1096,30 @@ class ClaimAssistant:
         *,
         mode: str = "auto",
         model: str = "",
+        gateway_model: str = "",
         answerer: Answerer | None = None,
         local: Answerer | None = None,
         ledger: UsageLedger | None = None,
         timeout_seconds: float = DEFAULT_MODEL_TIMEOUT_SECONDS,
         max_tokens: int = DEFAULT_MODEL_MAX_TOKENS,
+        policy_search: PolicySearch | None = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown assistant mode {mode!r}; expected one of {MODES}.")
         self.repositories = repositories
         self.mode = mode
+        # Each provider has its own model setting, so a Bedrock model id never reaches the
+        # gateway (or the other way round) when auto switches provider.
         self.model = model or NOVA_LITE_MODEL
+        self.gateway_model = gateway_model or GATEWAY_MODEL
         self.answerer = answerer
         self.local = local or LocalAnswerer()
         self.ledger = ledger or UsageLedger()
         self.timeout_seconds = timeout_seconds
         self.max_tokens = max_tokens
+        # W2-08: with a policy search, the packet holds only the passages it finds for the
+        # question; without one (older callers), the whole wording as in Week 1.
+        self.policy_search = policy_search
 
     @property
     def enabled(self) -> bool:
@@ -796,8 +1130,21 @@ class ClaimAssistant:
             return None, None
         if self.answerer is not None:
             return self.answerer, None
+        use_gateway = self.mode == "gateway" or (self.mode == "auto" and gateway_configured())
+        if use_gateway:
+            # Checked before Bedrock: the program's setup also puts the gateway key in
+            # AWS_BEARER_TOKEN_BEDROCK, which Amazon itself would reject.
+            self.answerer = GatewayAnswerer(
+                model=self.gateway_model,
+                timeout_seconds=self.timeout_seconds,
+                max_tokens=self.max_tokens,
+            )
+            return self.answerer, None
         if self.mode == "auto" and not _credentials_configured():
-            return None, "No AWS Bedrock credentials are configured, so local rules answered."
+            return None, (
+                "No FDE gateway key or AWS Bedrock credentials are configured, so local rules "
+                "answered."
+            )
         self.answerer = BedrockAnswerer(
             model=self.model, timeout_seconds=self.timeout_seconds, max_tokens=self.max_tokens
         )
@@ -814,10 +1161,17 @@ class ClaimAssistant:
         if not self.enabled:
             return None
         question = " ".join(question.split())[:MAX_QUESTION_LENGTH]
-        packet = build_claim_packet(self.repositories, claim_number)
+        declined = bool(DECISION_REQUEST_RE.search(question))
+        packet = build_claim_packet(
+            self.repositories,
+            claim_number,
+            # A declined question is never searched: no model call at all.
+            question=None if declined else question,
+            policy_search=self.policy_search,
+        )
         if packet is None:
             return None
-        if DECISION_REQUEST_RE.search(question):
+        if declined:
             model_log.log_outcome(feature, "declined by the decision guard (no model call)")
             return ClaimAnswer(
                 claim_number=packet.claim_number,
@@ -912,8 +1266,8 @@ class ClaimAssistant:
                 feature=feature,
                 actor_id=actor_id,
                 run_id=uuid.uuid4().hex[:12],
-                provider=raw.provider if raw else "bedrock",
-                model=raw.model if raw else self.model,
+                provider=raw.provider if raw else getattr(self.answerer, "provider", "bedrock"),
+                model=raw.model if raw else getattr(self.answerer, "model", self.model),
                 prompt_version=PROMPT_VERSION,
                 outcome="answered" if answered else "fell_back",
                 usage=usage,
@@ -939,7 +1293,7 @@ class ClaimAssistant:
                 dropped.append(source_id)
                 continue
             href = f"#{source_id}" if source.kind == "evidence" else None
-            citations.append(Citation(source_id, source.kind, source.title, href))
+            citations.append(_citation(packet, source, href))
         return ClaimAnswer(
             claim_number=packet.claim_number,
             question=question,

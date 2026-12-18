@@ -75,7 +75,15 @@ Each pressure, its trigger/masking/symptom breakdown, and where its evidence lan
 
 ## Policy documents
 
-Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). The app does not read them yet.
+Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). On a claim page, **Search this claim's policy** searches the wording of the claim's own policy, in the version in force on the loss date ([ADR 0008](docs/adr/0008-policy-passage-search.md)). It searches by keyword and, when the gateway key is set, by meaning (Titan), and says on each result which one found it. Re-ranking by Claude Haiku is off unless `LOSS_DESK_POLICY_RERANK=on` is in `.env`. Each result is marked **Strong match** or **Weak match**; results below a set level are not shown, and when none is left the page says nothing in the policy matches and lists its forms (W2-05).
+
+To see how well the search finds the right passage, run our test questions (W2-07). It prints one line per question and the totals, and writes the full report, with every miss side by side, to `.local/policy-search-eval.html`. The report also shows how the strong and weak levels were picked from these questions, by written rules, and warns if the app's levels differ:
+
+```bash
+uv run python -m scripts.eval_policy_search                        # keyword only, no network
+uv run python -m scripts.eval_policy_search --mode titan           # adds meaning and combined
+uv run python -m scripts.eval_policy_search --mode titan --rerank  # adds re-ranking off vs on
+```
 
 ## Inspect state
 
@@ -121,5 +129,6 @@ SQLite is not PostgreSQL. The keyword retriever is not semantic retrieval. The r
 - [Engineering evidence handoff](docs/handoff.md)
 - [Architecture decisions](docs/adr/0001-modular-monolith.md)
 - [Week 1: claim assistant demo, system assessment and next-step spec](docs/week-1/README.md)
+- [Week 2: policy wording search, spec and tickets](docs/week-2/spec.md) · [data findings](docs/week-2/data-findings.md) · [tickets](docs/tickets/README.md)
 
 No credential, production URL, model response, or customer record is committed.

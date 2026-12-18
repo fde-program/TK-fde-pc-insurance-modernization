@@ -127,3 +127,19 @@ Worst case for one question is therefore bounded: two model calls at most for th
 - No conversation history: each question stands alone.
 - No persistent cost store. The ledger is in memory and resets on restart; production would ship the same records to a metrics store.
 - Nothing about who can decide a claim changes.
+
+## FDE gateway (Claude Haiku, ADR 0007)
+
+The same controls apply on the gateway path (`GatewayAnswerer`, `gateway_request`), with these differences:
+
+| Control | On the gateway |
+|---|---|
+| Answer room | `max_tokens` is capped at 1,024, the gateway's limit. Thinking is turned off so it cannot spend that room. |
+| Prompt caching | The same two cache boundaries are sent (`cache_control`). Claude Haiku 5.5 (the gateway's only model) caches prefixes from 512 tokens, so a follow-up on the same claim should show `cache_read` above zero. |
+| Retries | One retry on 429 or 5xx, never on a timeout. A 429 with `x-should-retry: false` is the learner's daily spend cap: it is never retried, and the page says "today's AI allowance has been used up; it resets tomorrow". |
+| Managed guardrail | Amazon Bedrock Guardrails is not available on this path. The code-side checks (schema, citations, figures, decision guard) all still run. |
+| Tracing | Every request carries `x-fde-feature: loss-desk-claim-qa`. |
+| Metering | `UsageLedger` records provider `fde-gateway` with the same token fields. |
+| Nova Lite via the gateway | With the `fdeg_` key in `AWS_BEARER_TOKEN_BEDROCK`, Bedrock calls go to `{FDE_GATEWAY_BASE_URL}/bedrock`. That route rejects cache points and guardrail configs, so both are left out: no caching on Nova through the gateway. |
+
+- [ ] On the gateway: the demo questions answer with sources, and the regression set passes with `scripts.eval_claims --mode gateway --repeat 2`. **Not yet run: it needs the learner's gateway key on a developer machine.**

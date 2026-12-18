@@ -26,6 +26,7 @@ from pathlib import Path
 from app.config import PROJECT_ROOT, Settings
 from app.modernization.claim_assistant import MODES, PROMPT_VERSION, ClaimAnswer, ClaimAssistant
 from app.modernization.model_log import configure_model_log
+from app.modernization.policy_search import PolicySearch, policy_search_from_settings
 from app.repositories import Repositories
 from app.seed import seed_database
 
@@ -191,6 +192,12 @@ def main() -> None:
             Repositories(database_path),
             mode=args.mode,
             model=settings.assistant_model,
+            gateway_model=settings.gateway_model,
+            # Local rules use keyword search only (no network); a model run searches the policy
+            # as the page does, with the .env switches.
+            policy_search=PolicySearch()
+            if args.mode == "local"
+            else policy_search_from_settings(settings.policy_meaning, settings.policy_rerank),
         )
         results = run_cases(assistant, database_path, load_cases(args.cases), args.repeat)
     print(summarise(results, args.mode))

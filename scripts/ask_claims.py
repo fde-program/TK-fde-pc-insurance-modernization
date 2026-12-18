@@ -1,7 +1,8 @@
 """Run the Week 1 claim-assistant demo and write a Markdown transcript.
 
 Usage:
-    uv run python -m scripts.ask_claims                 # Bedrock if credentials exist, else local
+    uv run python -m scripts.ask_claims                 # gateway or Bedrock if set up, else local
+    uv run python -m scripts.ask_claims --mode gateway --out docs/week-1/demo-transcript-haiku.md
     uv run python -m scripts.ask_claims --mode local    # no network
     uv run python -m scripts.ask_claims --mode bedrock --out docs/week-1/demo-transcript-nova.md
 
@@ -20,6 +21,7 @@ from app.config import PROJECT_ROOT, Settings
 from app.modernization.claim_assistant import MODES, ClaimAnswer, ClaimAssistant
 from app.modernization.claim_context import build_claim_packet
 from app.modernization.model_log import configure_model_log
+from app.modernization.policy_search import PolicySearch, policy_search_from_settings
 from app.repositories import Repositories
 from app.seed import seed_database
 
@@ -135,6 +137,12 @@ def main() -> None:
             repositories,
             mode=args.mode,
             model=env_settings.assistant_model,
+            gateway_model=env_settings.gateway_model,
+            policy_search=PolicySearch()
+            if args.mode == "local"
+            else policy_search_from_settings(
+                env_settings.policy_meaning, env_settings.policy_rerank
+            ),
         )
         transcript = build_transcript(repositories, assistant)
     args.out.parent.mkdir(parents=True, exist_ok=True)

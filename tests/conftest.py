@@ -9,6 +9,24 @@ from app.config import Settings
 from app.main import create_app
 from app.seed import seed_database
 
+# Importing app.main reads the developer's real .env, which may hold a live FDE gateway key, the
+# same key in the Bedrock variable, and a chosen assistant mode. Tests must never call a model
+# or depend on that file, so these are hidden from every test; a test that needs one sets a fake
+# value itself.
+_GATEWAY_ENV = (
+    "FDE_GATEWAY_BASE_URL",
+    "FDE_GATEWAY_KEY",
+    "LOSS_DESK_GATEWAY_MODEL",
+    "AWS_BEARER_TOKEN_BEDROCK",
+    "LOSS_DESK_ASSISTANT",
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_gateway(monkeypatch):
+    for name in _GATEWAY_ENV:
+        monkeypatch.delenv(name, raising=False)
+
 
 @pytest.fixture
 def app(tmp_path):

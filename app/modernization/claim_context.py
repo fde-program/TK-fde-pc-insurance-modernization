@@ -8,6 +8,11 @@ numbers, as a second line of defence.
 Coverage amounts come only from the claim's frozen snapshot, through ``app.legacy.coverage``.
 An unmigrated generation-1 limit is stated as unknown; it is never filled in from the current
 policy mirror or a policy document.
+
+Policy wording (W2-08): when the assistant passes its policy search and the question, the packet
+holds only the passages that search finds for the redacted question, in the claim's own document
+in force on the loss date, never the whole wording or the declarations page. When nothing is
+found, the packet says so and holds no policy wording.
 """
 
 from __future__ import annotations
@@ -16,10 +21,20 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.legacy.coverage import CoverageView, UnknownCoverageShape, coverage_view
-from app.modernization.policy_documents import document_for_loss
+from app.modernization.policy_documents import PolicyDocument, document_for_loss
 from app.repositories import Repositories
+
+if TYPE_CHECKING:
+    from app.modernization.policy_search import PolicyPassage, PolicySearch
+
+NOTHING_FOUND_CAVEAT = (
+    "The policy search found no passage of this policy that answers the question, so no policy "
+    "wording is in this packet. If the question is about the policy, say the passages found do "
+    "not cover it; do not guess."
+)
 
 LEGACY_REF_RE = re.compile(r"AS400[-\s]?\d+", re.IGNORECASE)
 LEGACY_SYSTEM_RE = re.compile(r"\bAS400\b", re.IGNORECASE)
@@ -73,6 +88,11 @@ class ClaimPacket:
     policy_document_id: str | None
     sent_fields: dict[str, tuple[str, ...]] = field(default_factory=dict)
     redactor: Redactor | None = field(default=None, repr=False, compare=False)
+    # For the page only, never sent: the document and the passages its policy sources came from.
+    policy_document: PolicyDocument | None = field(default=None, repr=False, compare=False)
+    passages: dict[str, PolicyPassage] = field(default_factory=dict, repr=False, compare=False)
+    policy_searched: bool = False
+    """True when policy wording came from the policy search (W2-08), not the whole document."""
 
     def clean_question(self, question: str) -> str:
         """Apply the packet's redaction to a typed question before any answerer sees it."""
@@ -153,7 +173,16 @@ def _coverage_text(view: CoverageView) -> str:
     return "\n".join(lines)
 
 
-def build_claim_packet(repositories: Repositories, claim_number: str) -> ClaimPacket | None:
+def build_claim_packet(
+    repositories: Repositories,
+    claim_number: str,
+    *,
+    question: str | None = None,
+    policy_search: PolicySearch | None = None,
+) -> ClaimPacket | None:
+    """The packet for one claim. With ``policy_search``, policy wording is only the passages it
+    finds for ``question`` (redacted first); with no question, no policy wording at all."""
+
     claim = repositories.get_claim(claim_number)
     if claim is None:
         return None
@@ -219,8 +248,23 @@ def build_claim_packet(repositories: Repositories, claim_number: str) -> ClaimPa
         )
     except ValueError:
         document = None
+    passages: dict[str, PolicyPassage] = {}
     if document is None:
         caveats.append("No policy wording document was found for the term covering the loss date.")
+    elif policy_search is not None:
+        if question is not None:
+            result = policy_search.search(
+                claim["policy_number"], _loss_date(claim), redact(question), redact=redact
+            )
+            for hit in result.hits:
+                passage = hit.passage
+                if passage.doc_id != document.doc_id:  # never another document's wording
+                    continue
+                passages[passage.passage_id] = passage
+                text = redact(passage.text)
+                sources.append(Source(passage.passage_id, "policy_wording", passage.label, text))
+            if not passages:
+                caveats.append(NOTHING_FOUND_CAVEAT)
     else:
         for section in document.sections:
             sources.append(
@@ -234,10 +278,24 @@ def build_claim_packet(repositories: Repositories, claim_number: str) -> ClaimPa
         coverage=view,
         policy_document_id=document.doc_id if document else None,
         redactor=redact,
+        policy_document=document,
+        passages=passages,
+        policy_searched=policy_search is not None,
         sent_fields={
             "claim": CLAIM_FIELDS,
             "coverage": ("frozen snapshot via app.legacy.coverage",),
             "evidence": EVIDENCE_FIELDS + ("checksum_recorded",),
-            "policy_document": ("policy wording sections only; declarations page excluded",),
+            "policy_document": (
+                (
+                    "top passages from this claim's policy search, wording only; "
+                    "declarations page excluded"
+                )
+                if policy_search is not None
+                else "policy wording sections only; declarations page excluded",
+            ),
         },
     )
+
+
+def _loss_date(claim) -> date:
+    return date.fromisoformat(claim["incident_date"])

@@ -61,6 +61,7 @@ What sits outside the prompt, in code, because the code can enforce it:
 | `claim-qa/v1` | Week 1 demo: system prompt and three-field schema. |
 | `claim-qa/v2` | The question is declared data. Delimiters are escaped. The prompt is split into input, output and rules sections. `status` enum added (`answered` / `not_in_record`). Replies are validated against the full schema. |
 | `claim-qa/v3` | Day 4. The request is ordered stable-first with two cache boundaries (after the system prompt and after the packet). A reply that breaks the schema gets one retry with a correction block after the question naming the problem; the reply itself is never echoed back. See [cost-and-guardrails.md](cost-and-guardrails.md). |
+| `claim-qa/v4` | Week 2, W2-08. The packet holds only the policy passages that this claim's policy search finds for the question, labelled form number first, not the whole wording. For a policy question the model cites the passage ids it used; if no passage answers, it says the passages found do not cover it (`not_in_record`) and does not answer from general knowledge. |
 
 ## Evaluation plan
 
