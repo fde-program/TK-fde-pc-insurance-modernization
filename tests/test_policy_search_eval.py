@@ -173,6 +173,21 @@ def test_judging_a_question_whose_honest_answer_is_nothing(cases):
     assert evaluation.judge(case, ALL_STRONG, exclusions).strong_but_wrong
 
 
+def test_a_strong_wrong_result_below_a_right_first_result_is_still_counted(cases):
+    case = _case(cases, "260014-tree-garage-policy")
+    right = "JVM-DOC-HO-20481-2026#section-i-perils-insured-against"
+    other = "JVM-DOC-HO-20481-2026#section-i-conditions"
+    third = "JVM-DOC-HO-20481-2026#agreement"
+    outcome = evaluation.judge(case, ALL_STRONG, (_hit(right), _hit(other), _hit(third)))
+    assert outcome.verdict == evaluation.FOUND_FIRST
+    assert outcome.strong_wrong == (other, third), "every strong wrong result, in page order"
+    assert outcome.strong_but_wrong
+    numbers = evaluation.totals([outcome])
+    assert numbers["marked strong, but wrong"] == "1"
+    assert numbers["results marked strong, but wrong (any position)"] == "2"
+    assert not evaluation.judge(case, KEYWORD, (_hit(right), _hit(other))).strong_but_wrong
+
+
 def test_judging_flags_wrong_documents_and_passages_that_must_never_return(cases):
     case = _case(cases, "250871-roof-payout-caller")
     later = "JVM-DOC-HO-20481-2026#section-i-conditions"

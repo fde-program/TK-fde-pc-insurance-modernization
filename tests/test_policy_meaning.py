@@ -198,6 +198,18 @@ def test_combined_results_say_which_method_found_each_one(tmp_path):
     assert scores == sorted(scores, reverse=True)
 
 
+def test_the_combined_order_does_not_depend_on_how_many_results_are_asked_for(tmp_path):
+    # The page asks for 5, the test-question report for 50: both must judge one combined order.
+    search = _search(tmp_path, FakeEmbedder())
+    questions = ("a tree branch fell on the roof", "who pays my doctor bills after the crash")
+    for question in questions:
+        for policy in (HOME, AUTO):
+            many = search.search(*policy, question, limit=50, apply_levels=False).hits
+            for limit in (1, 2, 5):
+                few = search.search(*policy, question, limit=limit, apply_levels=False).hits
+                assert few == many[:limit], (question, limit)
+
+
 def test_combined_results_never_come_from_another_document_or_a_later_version(tmp_path):
     search = _search(tmp_path, FakeEmbedder())
     before = search.search("JVM-HO-61247", date(2026, 5, 15), "water came up the drain")

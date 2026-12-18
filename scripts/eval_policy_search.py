@@ -21,9 +21,14 @@ run it sparingly: it counts against the gateway's daily allowance.
 
 Strong and weak levels (W2-05): every method is judged with the levels the page uses
 (``app/modernization/policy_levels.py``), so results below the show level are not shown and the
-first result counts as "strong" only if it meets the strong level. The run also tries every
-candidate level, picks levels with the written rules in ``policy_levels.CHOICE_RULES``, prints
-the table, and warns when the levels in the app differ from what the rules pick.
+first result counts as "strong" only if it meets the strong level. "Marked strong, but wrong"
+lists every shown result marked strong that is not an expected passage, wherever it sits on the
+page, not only the first. The run also tries every candidate level, picks levels with the
+written rules in ``policy_levels.CHOICE_RULES`` (they judge the first result), prints the table,
+and warns when the levels in the app differ from what the rules pick.
+
+Each search asks for every candidate, but the combined ranking is the same one the page gets:
+keyword and meaning are always fused whole, whatever the number of results asked for.
 
 Exit code 1 if any result came from the wrong document or a passage that must never come back
 did; misses alone do not fail the run, because the point is to see them.
@@ -142,9 +147,15 @@ class Outcome:
     verdict: str
     wrong_documents: tuple[str, ...] = ()
     forbidden: tuple[str, ...] = ()
-    strong_but_wrong: bool = False
+    strong_wrong: tuple[str, ...] = ()
+    """Every shown result marked strong that is not an expected passage, in page order (any
+    strong result, on a question whose honest answer is nothing)."""
     candidates: tuple[SearchHit, ...] = ()
     """Every candidate before levels were applied, for trying other levels."""
+
+    @property
+    def strong_but_wrong(self) -> bool:
+        return bool(self.strong_wrong)
 
     @property
     def right(self) -> bool:
@@ -279,8 +290,6 @@ def judge(case: Case, method: Method, candidates: tuple[SearchHit, ...]) -> Outc
         verdict = FOUND_TOP
     else:
         verdict = WRONG
-    first_wrong = bool(hits) and returned[0] not in case.expect
-    strong = bool(hits) and hits[0].strength == STRONG
     return Outcome(
         case=case,
         method=method.name,
@@ -290,7 +299,11 @@ def judge(case: Case, method: Method, candidates: tuple[SearchHit, ...]) -> Outc
             hit.passage.passage_id for hit in hits if hit.passage.doc_id != case.document
         ),
         forbidden=tuple(passage_id for passage_id in returned if passage_id in case.must_not),
-        strong_but_wrong=first_wrong and strong,
+        strong_wrong=tuple(
+            hit.passage.passage_id
+            for hit in hits
+            if hit.strength == STRONG and hit.passage.passage_id not in case.expect
+        ),
         candidates=candidates,
     )
 
@@ -323,6 +336,9 @@ def totals(outcomes: list[Outcome]) -> dict[str, str]:
         "wrong document (must be 0)": str(sum(bool(o.wrong_documents) for o in outcomes)),
         "must-never-return came back (must be 0)": str(sum(bool(o.forbidden) for o in outcomes)),
         "marked strong, but wrong": str(sum(o.strong_but_wrong for o in outcomes)),
+        "results marked strong, but wrong (any position)": str(
+            sum(len(o.strong_wrong) for o in outcomes)
+        ),
         "found first, caller's words": rate(
             [o for o in answered if o.case.words == "caller" and o.case.pair]
         ),
@@ -553,7 +569,9 @@ def summarise(report: Report) -> str:
         strong = [o for o in report.outcomes[method.name] if o.strong_but_wrong]
         lines += ["", f"Marked strong, but wrong: {len(strong)}"]
         lines += [
-            f"  - {o.case.case_id}: {_plain(o.first.passage.label)}" for o in strong if o.first
+            f"  - {o.case.case_id}: {_label(report.passages, passage_id)}"
+            for o in strong
+            for passage_id in o.strong_wrong
         ]
         lines += ["", "Totals:"]
         lines += [
@@ -751,7 +769,9 @@ not shown; the first result counts as strong only if it meets the strong level.<
 {% set strong = outcomes|selectattr('strong_but_wrong')|list %}
 <h3>Marked strong, but wrong: {{ strong|length }}</h3>
 {% if strong %}<ul>{% for o in strong %}<li><a href="#{{ method.anchor }}-{{ o.case.case_id }}">
-{{ o.case.case_id }}</a>: “{{ o.case.question }}” came back as {{ o.first.passage.label }}</li>
+{{ o.case.case_id }}</a>: “{{ o.case.question }}” showed
+{% for pid in o.strong_wrong %}{{ passages[pid].label }} (strong)
+{%- if not loop.last %}; {% endif %}{% endfor %}</li>
 {% endfor %}</ul>{% else %}<p>None.</p>{% endif %}
 <h3>Totals</h3>
 <table>{% for key, value in totals(outcomes).items() %}<tr><th>{{ key }}</th><td>{{ value }}</td>

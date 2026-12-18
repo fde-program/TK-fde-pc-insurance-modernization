@@ -78,7 +78,8 @@ STOP_WORDS = frozenset(
 # BM25 parameters: the usual defaults.
 _K1 = 1.2
 _B = 0.75
-# Reciprocal rank fusion constant (the usual default) and how deep each list is fused.
+# Reciprocal rank fusion constant (the usual default). Both whole rankings are fused, whatever
+# ``limit`` asks for, so the page and the test-question report rank the same way.
 _RRF_K = 60
 
 KEYWORD = "keyword"
@@ -416,7 +417,7 @@ class PolicySearch:
         if method in (MEANING, COMBINED):
             meaning = self._by_meaning(base.passages, cleaned, keyword, notices)
             if meaning is not None:
-                ranked = meaning if method == MEANING else _fuse(ranked, meaning, limit)
+                ranked = meaning if method == MEANING else _fuse(ranked, meaning)
             else:
                 method = KEYWORD
         reranked = False
@@ -523,13 +524,17 @@ def policy_search_from_settings(meaning_mode: str, rerank_mode: str) -> PolicySe
     return PolicySearch(meaning=meaning, meaning_off_reason=meaning_off_reason, reranker=reranker)
 
 
-def _fuse(keyword: list[SearchHit], meaning: list[SearchHit], depth: int) -> list[SearchHit]:
-    """Reciprocal rank fusion of each list's top ``depth`` results."""
+def _fuse(keyword: list[SearchHit], meaning: list[SearchHit]) -> list[SearchHit]:
+    """Reciprocal rank fusion of both whole rankings.
+
+    The depth never depends on how many results the caller wants: the page asks for 5 and the
+    test-question report for every candidate, and both must judge the same combined order.
+    """
 
     scores: dict[str, float] = {}
     found: dict[str, set[str]] = {}
     hits: dict[str, SearchHit] = {}
-    for name, ranked in ((KEYWORD, keyword[:depth]), (MEANING, meaning[:depth])):
+    for name, ranked in ((KEYWORD, keyword), (MEANING, meaning)):
         for rank, hit in enumerate(ranked, start=1):
             key = hit.passage.passage_id
             scores[key] = scores.get(key, 0.0) + 1 / (_RRF_K + rank)
