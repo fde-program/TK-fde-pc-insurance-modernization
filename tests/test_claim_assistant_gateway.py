@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import anthropic
 import httpx2
@@ -435,7 +436,9 @@ def test_a_real_amazon_key_still_goes_to_amazon_with_cache_points(app, clean_env
     clean_env.setenv("AWS_REGION", "us-west-2")
     answerer = BedrockAnswerer()
     assert not answerer.via_gateway
-    assert "bedrock-runtime.us-west-2.amazonaws.com" in answerer._get_client().meta.endpoint_url
+    endpoint = urlparse(answerer._get_client().meta.endpoint_url)
+    assert endpoint.scheme == "https"
+    assert endpoint.hostname == "bedrock-runtime.us-west-2.amazonaws.com"
 
 
 def test_bedrock_mode_with_a_gateway_key_but_no_gateway_address_fails_at_boot(clean_env):
