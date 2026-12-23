@@ -26,6 +26,10 @@ class EvidenceStatus(StrEnum):
     REJECTED = "REJECTED"
 
 
+# Verified evidence records a claim needs before decision review, for every type of loss.
+VERIFIED_EVIDENCE_REQUIRED = 2
+
+
 class Permission(StrEnum):
     VIEW_POLICY = "view_policy"
     CREATE_CLAIM = "create_claim"
@@ -34,6 +38,7 @@ class Permission(StrEnum):
     VERIFY_EVIDENCE = "verify_evidence"
     TRANSITION_CLAIM = "transition_claim"
     DECIDE_CLAIM = "decide_claim"
+    PREPARE_REQUEST = "prepare_request"
     VIEW_SYSTEM = "view_system"
 
 
@@ -53,6 +58,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.ADD_EVIDENCE,
             Permission.TRANSITION_CLAIM,
             Permission.DECIDE_CLAIM,
+            Permission.PREPARE_REQUEST,
         }
     ),
     Role.EVIDENCE_REVIEWER: frozenset(

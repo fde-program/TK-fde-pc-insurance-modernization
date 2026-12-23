@@ -1,6 +1,6 @@
 # W3-09 · Prove the drafts are right, and keep names out
 
-**Status:** Proposed · **For:** Dana, compliance, Kwame Asante (AI platform) · **Size:** M · **Depends on:** W3-03, W3-04, W3-05, W3-08
+**Status:** Approved by Luis Ortega, 12/23 · **For:** Dana, compliance, Kwame Asante (AI platform) · **Size:** M · **Depends on:** W3-03, W3-04, W3-05, W3-08
 
 ## Who it helps
 

@@ -1,6 +1,6 @@
 # W3-06 · The adjuster approves every note
 
-**Status:** Proposed · **For:** the desk (adjusters), Dana · **Size:** M · **Depends on:** W3-03, W3-04
+**Status:** Approved by Luis Ortega, 12/23 · **For:** the desk (adjusters), Dana · **Size:** M · **Depends on:** W3-03, W3-04
 
 ## Who it helps
 

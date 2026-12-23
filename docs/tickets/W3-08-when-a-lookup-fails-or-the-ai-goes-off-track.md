@@ -1,6 +1,6 @@
 # W3-08 · When a lookup fails or the AI goes off track
 
-**Status:** Proposed · **For:** the desk (adjusters), Kwame Asante (AI platform) · **Size:** M · **Depends on:** W3-02
+**Status:** Approved by Luis Ortega, 12/23 · **For:** the desk (adjusters), Kwame Asante (AI platform) · **Size:** M · **Depends on:** W3-02
 
 ## Who it helps
 
@@ -22,14 +22,14 @@ If a lookup fails, the page says so. A gap in our system is never turned into a 
 
 ## Acceptance criteria
 
-- [ ] "Found nothing" and "couldn't look" are different results in the code, and have different messages on the page.
+- [x] "Found nothing" and "couldn't look" are different results in the code, and have different messages on the page.
 - [ ] A failed lookup never produces a draft.
 - [ ] Every row in the table has a test.
-- [ ] The step limit and its reason are written down in ADR 0009.
-- [ ] Logs hold only lookup names, counts, timings and error codes. They never hold claim text, drafts or names.
+- [x] The step limit and its reason are written down in ADR 0009.
+- [x] Logs hold only lookup names, counts, timings and error codes. They never hold claim text, drafts or names.
 
 ## How to check
 
 Run the planned tests, which make each lookup fail in turn with a fake model.
 
-Tests (planned): `tests/test_request_agent.py`.
+Tests: [test_request_agent.py](../../tests/test_request_agent.py). The two open criteria are proven once drafts are on the page (W3-03).

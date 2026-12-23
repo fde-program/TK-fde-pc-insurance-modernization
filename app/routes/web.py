@@ -17,7 +17,10 @@ from app.auth import (
 from app.domain import ClaimStatus, DomainError, EvidenceStatus, Permission
 from app.legacy.coverage import coverage_view
 from app.modernization.claim_context import Redactor
+from app.modernization.claim_tools import LOOKUPS
+from app.modernization.missing_items import claim_origin, find_missing
 from app.modernization.policy_search import PolicySearchResult
+from app.modernization.request_agent import REASONS
 from app.routes.context import page_context
 
 router = APIRouter()
@@ -223,6 +226,27 @@ def search_claim_policy(
     return _render_claim(request, claim_number, policy_result=_search_policy(request, claim, query))
 
 
+@router.post("/claims/{claim_number}/next-step", response_class=HTMLResponse)
+def prepare_next_step(request: Request, claim_number: str, csrf: str = Form(...)):
+    """Let the assistant look this claim up. Changes nothing on the claim; the run is saved."""
+
+    actor = require_permission(request, Permission.PREPARE_REQUEST)
+    verify_csrf(request.app.state.settings.session_secret, actor.id, csrf)
+    claim = request.app.state.repositories.get_claim(claim_number)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    needs_note = find_missing(claim).next_item is not None
+    agent = request.app.state.request_agent
+    run_number, result = request.app.state.assistant_runs.record(
+        actor=actor,
+        claim_number=claim_number,
+        work=lambda number: agent.run(
+            claim_number, actor_id=actor.id, needs_note=needs_note, run_id=number
+        ),
+    )
+    return _render_claim(request, claim_number, run_number=run_number, run_result=result)
+
+
 def _loss_date(claim) -> date | None:
     try:
         return date.fromisoformat(claim["incident_date"])
@@ -264,6 +288,13 @@ def _render_claim(request: Request, claim_number: str, **extra):
             title=claim_number,
             claim=claim,
             snapshot_view=snapshot_view,
+            missing=find_missing(claim),
+            origin=claim_origin(claim),
+            run_result=extra.get("run_result"),
+            run_number=extra.get("run_number", ""),
+            assistant_runs=request.app.state.repositories.list_assistant_runs(claim_number),
+            lookups=LOOKUPS,
+            run_reasons=REASONS,
             mirror_diverged=mirror_diverged,
             transitions=transitions,
             evidence_statuses=[EvidenceStatus.VERIFIED.value, EvidenceStatus.REJECTED.value],

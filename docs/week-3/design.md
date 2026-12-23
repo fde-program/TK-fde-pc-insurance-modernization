@@ -1,6 +1,6 @@
 # Week 3 · Missing-item assistant: design
 
-**Status:** Proposed, for review before any code is written · **Date:** 12/23/2026 · **Tickets:** [W3-01 to W3-10](../tickets/README.md)
+**Status:** Tickets approved 12/23, being built. Decision record: [ADR 0009](../adr/0009-missing-item-assistant.md) · **Date:** 12/23/2026 · **Tickets:** [W3-01 to W3-10](../tickets/README.md)
 
 ## Summary
 
@@ -113,7 +113,9 @@ What this gives on the claims we have:
 
 ## 2. The assistant
 
-One assistant, one loop. On each turn the AI must either ask for a lookup or hand in the note.
+One assistant, one loop, built with **LangChain** (`create_agent`). The lookups are offered through **MCP**, a standard way to give an AI tools, using LangChain's `langchain.mcp` module. The MCP server runs inside our app, for one run at a time. It opens no network port, so nothing outside the app can call it.
+
+On each turn the AI must either ask for a lookup or hand in the note.
 
 | Lookup | Returns |
 | --- | --- |
@@ -125,9 +127,11 @@ One assistant, one loop. On each turn the AI must either ask for a lookup or han
 
 **Access can't grow.** The lookups take no claim number: the app fixes the claim before the loop starts. The list of lookups is fixed in code, they hold no way to write, and each one checks the signed-in person's permission.
 
+**LangChain runs the loop and nothing else.** The missing-item rules, privacy, draft checks, saved runs and approval are our own code. LangChain's tracing service (LangSmith) is switched off in code for every run, so claim data can't be sent there by a stray setting.
+
 **Privacy.** Every result goes through the Week 1 allowlist and redaction. The AI writes `[policyholder]`, and the app fills in the name afterwards, on our side.
 
-**Limits per run** (starting values, to be tuned on the test claims):
+**Limits per run** (starting values, to be tuned on the test claims; reasons in [ADR 0009](../adr/0009-missing-item-assistant.md)):
 
 | Limit | Value | Why |
 | --- | --- | --- |
@@ -251,6 +255,7 @@ Next time, what's missing is worked out fresh. If the same item was already aske
 | Choice | Instead of | Why |
 | --- | --- | --- |
 | Rules find the gap | The AI finds it | Same answer every time, and it works without the AI |
+| LangChain with its MCP module | Our own loop on the Anthropic SDK | It is what the program teaches, and the lookups can be reused by other tools later. The cost: more packages, and `langchain.mcp` is in beta, so its version is pinned |
 | One assistant | Several working together | One short job. More would add cost and ways to fail |
 | Memory is approved requests only | Saving the AI's notes | Nothing the AI made up can come back later as fact |
 | Runs are saved, without content | Showing lookups only on the page | Anyone can trace later what the assistant looked at |
@@ -262,7 +267,8 @@ Next time, what's missing is worked out fresh. If the same item was already aske
 
 | Item | What we do |
 | --- | --- |
-| **Not tested yet:** whether the gateway accepts several lookups in one conversation | Check first with made-up data. If it doesn't, code runs the lookups in a fixed order and the AI only writes the note |
+| Does the gateway accept several lookups in one conversation, through LangChain and MCP? | **Yes.** Checked on 12/23 with made-up data: two AI calls, about 1,650 tokens, 5.6 seconds |
+| `langchain.mcp` is in beta and may change | Exact versions are locked, and only one file imports it |
 | The daily AI allowance is small, and a run can take up to six calls | Measure calls per run on the first test claims, and lower the limit if needed |
 | Which documents does each type of loss need? | No list exists (Kwame, 12/23). Working assumption: two verified records for every type of loss |
 | Partner claims: policyholder or partner? | We recommend the policyholder, chosen by the adjuster. Sent to Kwame for his view |

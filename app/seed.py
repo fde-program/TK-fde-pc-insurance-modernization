@@ -275,6 +275,10 @@ PAYMENT_INSTRUCTIONS = [
 
 TABLES_IN_DELETE_ORDER = (
     "payment_instructions",
+    "claim_requests",
+    "assistant_run_steps",
+    "assistant_runs",
+    "fnol_sources",
     "fnol_submissions",
     "mirror_import_rejects",
     "mirror_extracts",

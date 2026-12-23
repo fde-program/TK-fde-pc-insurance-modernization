@@ -5,7 +5,13 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
-from app.domain import Actor, ClaimStatus, DomainError, assert_transition
+from app.domain import (
+    VERIFIED_EVIDENCE_REQUIRED,
+    Actor,
+    ClaimStatus,
+    DomainError,
+    assert_transition,
+)
 from app.legacy.coverage import UnknownCoverageShape, coverage_view
 from app.repositories import Repositories
 from app.services.common import next_number, record_audit, utc_now
@@ -150,7 +156,7 @@ class ClaimService:
                 "SELECT COUNT(*) AS count FROM evidence WHERE claim_id = ? AND status = 'VERIFIED'",
                 (claim["id"],),
             ).fetchone()["count"]
-            if target is ClaimStatus.READY_DECISION and verified_count < 2:
+            if target is ClaimStatus.READY_DECISION and verified_count < VERIFIED_EVIDENCE_REQUIRED:
                 raise DomainError("Two verified evidence records are required for decision review.")
             if current is ClaimStatus.EVIDENCE_REQUIRED and target is ClaimStatus.UNDER_REVIEW:
                 if verified_count < 1:

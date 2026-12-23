@@ -1,6 +1,6 @@
 # W3-01 · See what's missing on a claim
 
-**Status:** Proposed · **For:** the desk (adjusters) · **Size:** M · **Depends on:** none
+**Status:** Approved by Luis Ortega, 12/23 · **For:** the desk (adjusters) · **Size:** M · **Depends on:** none
 
 ## Who it helps
 
@@ -20,14 +20,14 @@ Each line also says who acts next: the customer, our evidence reviewer, or the a
 
 ## Acceptance criteria
 
-- [ ] The list comes from fixed rules in code, not from the AI, so the same claim always gives the same list.
-- [ ] Exactly one item is marked as next, and the order is a fixed, written rule.
-- [ ] It uses the app's existing rule of two verified evidence records. It never invents a new rule.
-- [ ] Evidence we already hold but haven't verified is a job for our reviewer. It is never something to ask the customer for again.
-- [ ] Rejected evidence doesn't count, and the list says so.
-- [ ] Every line cites the claim, coverage or evidence record behind it.
-- [ ] A claim with nothing missing says "Nothing is missing for decision review". It never says or suggests "approve".
-- [ ] It works on every seeded claim and on the partner claims created by the recorded overnight traffic.
+- [x] The list comes from fixed rules in code, not from the AI, so the same claim always gives the same list.
+- [x] Exactly one item is marked as next, and the order is a fixed, written rule.
+- [x] It uses the app's existing rule of two verified evidence records. It never invents a new rule.
+- [x] Evidence we already hold but haven't verified is a job for our reviewer. It is never something to ask the customer for again.
+- [x] Rejected evidence doesn't count, and the list says so.
+- [x] Every line cites the claim, coverage or evidence record behind it.
+- [x] A claim with nothing missing says "Nothing is missing for decision review". It never says or suggests "approve".
+- [x] It works on every seeded claim and on the partner claims created by the recorded overnight traffic.
 
 ## How to check
 
@@ -39,4 +39,4 @@ Each line also says who acts next: the customer, our evidence reviewer, or the a
 
 **Two verified evidence records are enough, whatever the type of loss.** This is the app's existing rule. There is no list of which documents each type of loss needs: Kwame Asante confirmed on 12/23 that he has none, and asked us to record this assumption and carry on. The panel may suggest a type of evidence, marked as a suggestion. If Claims Operations writes a list later, it replaces this rule.
 
-Tests (planned): `tests/test_missing_items.py`.
+Tests: [test_missing_items.py](../../tests/test_missing_items.py).

@@ -1,6 +1,6 @@
 # W3-04 · Who reported it, and who the request goes to
 
-**Status:** Proposed · **For:** the desk (adjusters), roadside and agency partners · **Size:** M · **Depends on:** W3-03
+**Status:** Approved by Luis Ortega, 12/23 · **For:** the desk (adjusters), roadside and agency partners · **Size:** M · **Depends on:** W3-03
 
 ## Who it helps
 
@@ -32,9 +32,9 @@ We replayed the recorded overnight partner traffic on a test database:
 - [ ] The adjuster must confirm who the request is for before it can be approved (W3-06).
 - [ ] Choosing the partner switches to a standard note that holds only the claim number and what we need from them. It has no policyholder name, address or coverage.
 - [ ] The choice is saved with the approved request.
-- [ ] A missing contact is shown as missing. It is never guessed.
-- [ ] New partner claims keep the partner's name as sent. For earlier claims it shows as "not recorded".
-- [ ] The partner message format and our replies to partners don't change, and the existing partner contract tests still pass.
+- [x] A missing contact is shown as missing. It is never guessed.
+- [x] New partner claims keep the partner's name as sent. For earlier claims it shows as "not recorded".
+- [x] The partner message format and our replies to partners don't change, and the existing partner contract tests still pass.
 
 ## How to check
 
@@ -46,4 +46,4 @@ Run `uv run python -m scripts.pressure surge`, then open `JVM-CL-260017` (roadsi
 
 Kwame Asante asked for this recommendation on 12/23. It isn't confirmed yet.
 
-Tests (planned): `tests/test_request_recipient.py`; [test_fnol_v1.py](../../tests/test_fnol_v1.py) stays green.
+Tests: [test_missing_items.py](../../tests/test_missing_items.py) (who reported it, the partner's name, the warning); [test_fnol_v1.py](../../tests/test_fnol_v1.py) stays green. Planned: `tests/test_request_recipient.py`.

@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.config import STATIC_DIR, TEMPLATES_DIR, Settings
+from app.db import initialize
 from app.domain import ALLOWED_TRANSITIONS
 from app.legacy.coverage import coverage_view
 from app.legacy.fnol_v1 import FnolBridgeService
@@ -19,10 +20,12 @@ from app.modernization.local_baseline import (
 )
 from app.modernization.model_log import configure_model_log
 from app.modernization.policy_search import policy_search_from_settings
+from app.modernization.request_agent import RequestAgent
 from app.repositories import Repositories
 from app.routes import api, api_v1, web
 from app.routes.context import page_context
 from app.seed import seed_database
+from app.services.assistant_runs import AssistantRunService
 from app.services.claims import ClaimService
 from app.services.evidence import EvidenceService
 
@@ -45,6 +48,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         if active_settings.seed_on_start:
             seed_database(active_settings.database_path)
+        else:
+            # Adds tables that are new since the file was made; never touches existing rows.
+            initialize(active_settings.database_path)
         yield
 
     app = FastAPI(
@@ -80,6 +86,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_tokens=active_settings.model_max_tokens,
         policy_search=app.state.policy_search,
     )
+    app.state.request_agent = RequestAgent(
+        repositories,
+        app.state.policy_search,
+        mode=active_settings.assistant_mode,
+        model=active_settings.gateway_model,
+        timeout_seconds=active_settings.model_timeout_seconds,
+        ledger=app.state.claim_assistant.ledger,
+    )
+    app.state.assistant_runs = AssistantRunService(repositories)
     app.state.tool_specs = TOOL_SPECS
     app.state.allowed_transitions = ALLOWED_TRANSITIONS
 

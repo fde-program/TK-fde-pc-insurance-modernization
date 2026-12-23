@@ -1,6 +1,6 @@
 # W3-03 · Draft the next-step note
 
-**Status:** Proposed · **For:** the desk (adjusters) · **Size:** M · **Depends on:** W3-01, W3-02
+**Status:** Approved by Luis Ortega, 12/23 · **For:** the desk (adjusters) · **Size:** M · **Depends on:** W3-01, W3-02
 
 ## Who it helps
 

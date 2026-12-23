@@ -41,6 +41,7 @@ def next_number(connection: Any, *, table: str, column: str, prefix: str) -> str
         ("claims", "claim_number"): 260000,
         ("evidence", "evidence_number"): 260000,
         ("payment_instructions", "instruction_id"): 0,
+        ("assistant_runs", "run_number"): 0,
     }
     if (table, column) not in allowed:
         raise ValueError("Unsupported number sequence.")

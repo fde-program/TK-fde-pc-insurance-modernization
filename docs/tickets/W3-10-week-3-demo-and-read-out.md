@@ -1,6 +1,6 @@
 # W3-10 · Week 3 demo and read-out
 
-**Status:** Proposed · **For:** Dana, Luis Ortega, program reviewers · **Size:** S · **Depends on:** all Week 3 tickets
+**Status:** Approved by Luis Ortega, 12/23 · **For:** Dana, Luis Ortega, program reviewers · **Size:** S · **Depends on:** all Week 3 tickets
 
 ## Who it helps
 

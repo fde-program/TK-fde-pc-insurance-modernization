@@ -120,9 +120,11 @@ class Repositories:
                 SELECT c.*, p.policy_number, p.holder_name, p.property_address,
                        p.effective_date, p.expiry_date, p.mirror_updated_at,
                        p.status AS policy_status, p.coverage_json AS policy_coverage_json,
-                       a.name AS assigned_name, a.title AS assigned_title
+                       a.name AS assigned_name, a.title AS assigned_title,
+                       creator.name AS created_by_name, creator.kind AS created_by_kind
                 FROM claims c
                 JOIN policies p ON p.id = c.policy_id
+                JOIN actors creator ON creator.id = c.created_by
                 LEFT JOIN actors a ON a.id = c.assigned_actor_id
                 WHERE c.claim_number = ?
                 """,
@@ -148,11 +150,62 @@ class Repositories:
                 """,
                 (row["id"],),
             ).fetchall()
+            submission = connection.execute(
+                """
+                SELECT s.submission_id, s.conflict_count, src.reported_by
+                FROM fnol_submissions s
+                LEFT JOIN fnol_sources src ON src.submission_id = s.submission_id
+                WHERE s.claim_id = ?
+                """,
+                (row["id"],),
+            ).fetchone()
         claim = self._claim(row)
+        claim["partner_submission"] = dict(submission) if submission else None
         claim["evidence"] = [dict(item) for item in evidence]
         claim["events"] = [dict(item) for item in events]
         claim["verified_count"] = sum(1 for item in evidence if item["status"] == "VERIFIED")
         return claim
+
+    def list_claim_requests(self, claim_number: str) -> list[dict[str, Any]]:
+        """Requests an adjuster approved on this claim, oldest first."""
+
+        with connect(self.database_path) as connection:
+            rows = connection.execute(
+                """
+                SELECT r.*, a.name AS approved_by_name
+                FROM claim_requests r
+                JOIN claims c ON c.id = r.claim_id
+                JOIN actors a ON a.id = r.approved_by
+                WHERE c.claim_number = ? ORDER BY r.id
+                """,
+                (claim_number,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_assistant_runs(self, claim_number: str, *, limit: int = 10) -> list[dict[str, Any]]:
+        """The latest assistant runs on this claim, newest first, each with its lookups."""
+
+        with connect(self.database_path) as connection:
+            rows = connection.execute(
+                """
+                SELECT r.*, a.name AS actor_name
+                FROM assistant_runs r
+                JOIN claims c ON c.id = r.claim_id
+                JOIN actors a ON a.id = r.actor_id
+                WHERE c.claim_number = ? ORDER BY r.id DESC LIMIT ?
+                """,
+                (claim_number, limit),
+            ).fetchall()
+            runs = [dict(row) for row in rows]
+            for run in runs:
+                steps = connection.execute(
+                    "SELECT * FROM assistant_run_steps WHERE run_number = ? ORDER BY step_order",
+                    (run["run_number"],),
+                ).fetchall()
+                run["steps"] = [
+                    {**dict(step), "records": json.loads(step["records_json"])} for step in steps
+                ]
+        return runs
 
     def get_evidence(self, evidence_number: str) -> dict[str, Any] | None:
         with connect(self.database_path) as connection:

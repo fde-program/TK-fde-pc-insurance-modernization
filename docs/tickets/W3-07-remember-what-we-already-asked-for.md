@@ -1,6 +1,6 @@
 # W3-07 · Remember what we already asked for
 
-**Status:** Proposed · **For:** the desk (adjusters), policyholders · **Size:** M · **Depends on:** W3-06
+**Status:** Approved by Luis Ortega, 12/23 · **For:** the desk (adjusters), policyholders · **Size:** M · **Depends on:** W3-06
 
 ## Who it helps
 
