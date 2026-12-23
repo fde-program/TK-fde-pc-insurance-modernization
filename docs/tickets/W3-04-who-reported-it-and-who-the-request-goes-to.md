@@ -22,7 +22,7 @@ We replayed the recorded overnight partner traffic on a test database:
 ## What the user sees
 
 - **Reported by:** a named person, or "Partner connection (overnight), no person recorded".
-- **Request to:** the policyholder, chosen or confirmed by the adjuster, with "No contact details on file".
+- **Who is this request for?** Two choices, with neither picked in advance: **Policyholder (suggested)** or **The partner who reported it**. "No contact details on file" is shown next to them. **Approve** stays off until the adjuster chooses.
 - **A warning**, when a partner sent a second, different version: "The partner later sent different details that are not on this claim. Check with the partner before asking the customer."
 
 ## Acceptance criteria
@@ -30,6 +30,8 @@ We replayed the recorded overnight partner traffic on a test database:
 - [ ] A draft is never addressed to the intake connection or any other system account.
 - [ ] On a partner claim, the draft never says "you told us" or "you reported", because we don't know who did.
 - [ ] The adjuster must confirm who the request is for before it can be approved (W3-06).
+- [ ] Choosing the partner switches to a standard note that holds only the claim number and what we need from them. It has no policyholder name, address or coverage.
+- [ ] The choice is saved with the approved request.
 - [ ] A missing contact is shown as missing. It is never guessed.
 - [ ] New partner claims keep the partner's name as sent. For earlier claims it shows as "not recorded".
 - [ ] The partner message format and our replies to partners don't change, and the existing partner contract tests still pass.
@@ -38,8 +40,10 @@ We replayed the recorded overnight partner traffic on a test database:
 
 Run `uv run python -m scripts.pressure surge`, then open `JVM-CL-260017` (roadside, with the second version), `JVM-CL-260018` (agency) and `JVM-CL-260019` (roadside).
 
-## To confirm
+## Our recommendation
 
-Should a request on a partner claim go to the policyholder or back to the partner? We assume the policyholder, confirmed by the adjuster.
+**The policyholder, chosen by the adjuster each time.** It's their claim, and they are the most likely to have the photos, estimates and statements. The partner only passed on the first report, and shouldn't receive the policyholder's details. The exception is when the partner sent a second, different version: the adjuster may need to ask the partner about that first.
+
+Kwame Asante asked for this recommendation on 12/23. It isn't confirmed yet.
 
 Tests (planned): `tests/test_request_recipient.py`; [test_fnol_v1.py](../../tests/test_fnol_v1.py) stays green.

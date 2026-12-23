@@ -35,8 +35,8 @@ Each line also says who acts next: the customer, our evidence reviewer, or the a
 - `JVM-CL-260015`: one record waiting for our reviewer, and one more needed.
 - `JVM-CL-260016`: no evidence at all, so two records are needed.
 
-## To confirm
+## Working assumption
 
-Which documents each kind of loss needs (for example photos or a repair estimate for wind damage). The app has no such list today. Until Dana confirms one, the panel counts verified records and may suggest a type of evidence, marked as a suggestion.
+**Two verified evidence records are enough, whatever the type of loss.** This is the app's existing rule. There is no list of which documents each type of loss needs: Kwame Asante confirmed on 12/23 that he has none, and asked us to record this assumption and carry on. The panel may suggest a type of evidence, marked as a suggestion. If Claims Operations writes a list later, it replaces this rule.
 
 Tests (planned): `tests/test_missing_items.py`.

@@ -45,7 +45,7 @@ flowchart TD
     S --> E
     E --> F["PERSON<br/>Adjuster edits, then approves or discards"]:::person
     F -->|Approve| G[("FIXED CODE<br/>Check again, then save the request,<br/>timeline and audit log")]:::code
-    F -->|Discard| H["FIXED CODE<br/>Nothing kept"]:::code
+    F -->|Discard| H["FIXED CODE<br/>Draft not kept"]:::code
     G -.->|Next time: already asked for| B
 
     classDef code fill:#e3f2e6,stroke:#2e7d32,color:#12351a
@@ -80,10 +80,11 @@ New code, following the existing layers:
 | `app/modernization/claim_tools.py` | The five read-only lookups | W3-02 |
 | `app/modernization/request_agent.py` | The loop, its limits and its record of steps | W3-02, W3-08 |
 | `app/modernization/request_draft.py` | Standard drafts and the checks | W3-03 |
+| `app/services/assistant_runs.py` | Saves each run and its lookups. Called by the route, never by the assistant | W3-02 |
 | `app/services/requests.py` | Saves an approved request. The assistant has no reference to it | W3-06, W3-07 |
 | `app/templates/_next_step.html` | The panel on the claim page | W3-01, W3-10 |
 
-Existing files that change: `db.py` (two tables), `domain.py` (one permission), `legacy/fnol_v1.py` (keep the partner's name), `repositories.py` (reads), `routes/web.py` (two routes), `prompts.py`, `main.py`, and the claim page and its styles.
+Existing files that change: `db.py` (four tables), `domain.py` (two permissions), `legacy/fnol_v1.py` (keep the partner's name), `repositories.py` (reads), `routes/web.py` (two routes), `prompts.py`, `main.py`, and the claim page and its styles.
 
 ## 1. What's missing
 
@@ -137,6 +138,10 @@ One assistant, one loop. On each turn the AI must either ask for a lookup or han
 | Size of one call | 8,000 tokens | The existing budget |
 
 **What it looked at** is recorded by the app as each lookup runs: the lookup, the record numbers it returned, and whether it worked. It is never the AI's own account.
+
+**It is also saved**, so a run can be traced later. Each run gets a number and one row per lookup: the order, the lookup, the record numbers returned, the result (found, nothing found or failed) and the time taken. The run itself holds who, which claim, when, which model or standard draft was used, and how it ended. It never holds claim text, search words, the draft or names. The app writes this record. The assistant has no way to write or change it. A run is saved even when it fails or its draft is discarded, and an approved request keeps its run number.
+
+To trace one: the claim page lists its earlier runs, and each opens its lookups.
 
 ### Re-ranking only when needed
 
@@ -196,7 +201,9 @@ These checks catch known patterns, not every bad sentence. That is why an adjust
 | Claim came from | Reported by | Request to |
 | --- | --- | --- |
 | Our service desk | "Recorded by" and the staff member's name | Policyholder, confirmed by the adjuster |
-| A partner | "Partner connection, no person recorded", with the partner's name if we have it | Policyholder, confirmed by the adjuster |
+| A partner | "Partner connection, no person recorded", with the partner's name if we have it | The adjuster chooses: policyholder (suggested) or the partner. Neither is picked in advance |
+
+If the adjuster chooses the partner, code replaces the draft with a standard note holding only the claim number and what we need. It has no policyholder details.
 
 The page always says "No contact details on file", because the app holds none.
 
@@ -222,14 +229,16 @@ Next time, what's missing is worked out fresh. If the same item was already aske
 
 | Table | Columns |
 | --- | --- |
-| `claim_requests` | claim, kind (request or internal note), item, recipient, approved text, approved by, approved at, unique draft id |
+| `claim_requests` | claim, kind (request or internal note), item, recipient, approved text, approved by, approved at, run number, unique draft id |
 | `fnol_sources` | submission id, partner name as sent |
+| `assistant_runs` | run number, claim, person, started, finished, model or standard draft, how it ended |
+| `assistant_run_steps` | run number, order, lookup, record numbers, result, time taken |
 
 ## 7. The page
 
 - What's missing and the draft sit side by side and use the full width. They stack on a small screen.
 - The next item is the most prominent thing in the panel. "What it looked at" and "Already asked for" are below it.
-- Preparing is `POST /claims/<n>/next-step`. Approving is `POST /claims/<n>/requests`. Both check the form token, as today. Discard just goes back to the claim.
+- Preparing is `POST /claims/<n>/next-step`. Approving is `POST /claims/<n>/requests`. Both check the form token, as today, and both are for adjusters only (new permissions `prepare_request` and `approve_request`). Discard just goes back to the claim.
 
 ## How we'll know it works
 
@@ -244,6 +253,7 @@ Next time, what's missing is worked out fresh. If the same item was already aske
 | Rules find the gap | The AI finds it | Same answer every time, and it works without the AI |
 | One assistant | Several working together | One short job. More would add cost and ways to fail |
 | Memory is approved requests only | Saving the AI's notes | Nothing the AI made up can come back later as fact |
+| Runs are saved, without content | Showing lookups only on the page | Anyone can trace later what the assistant looked at |
 | Drafts aren't saved | A drafts table | Less customer text kept. The cost: leaving the page loses the draft |
 | Re-ranking off for the assistant | Following the app's setting | Fewer AI calls, and the AI reads several passages anyway |
 | Nothing is sent | Sending automatically | No contact details, no sending channel, and Dana wants adjusters to decide |
@@ -254,7 +264,7 @@ Next time, what's missing is worked out fresh. If the same item was already aske
 | --- | --- |
 | **Not tested yet:** whether the gateway accepts several lookups in one conversation | Check first with made-up data. If it doesn't, code runs the lookups in a fixed order and the AI only writes the note |
 | The daily AI allowance is small, and a run can take up to six calls | Measure calls per run on the first test claims, and lower the limit if needed |
-| Which documents does each type of loss need? (Luis, Dana) | Count verified records until we're told |
-| Partner claims: policyholder or partner? (Luis, Dana) | Policyholder, confirmed by the adjuster |
+| Which documents does each type of loss need? | No list exists (Kwame, 12/23). Working assumption: two verified records for every type of loss |
+| Partner claims: policyholder or partner? | We recommend the policyholder, chosen by the adjuster. Sent to Kwame for his view |
 
 **Not in this version:** deciding re-ranking search by search, sending messages, storing contact details, changing claim status, fixing the lost partner updates, and working across several claims at once.
