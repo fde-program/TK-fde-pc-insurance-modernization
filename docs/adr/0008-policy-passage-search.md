@@ -19,7 +19,7 @@ Three things must never happen: a result from another policy, a result from a ve
 - **Combining.** Keyword and meaning results are merged with reciprocal rank fusion. Each result says which method found it.
 - **Re-ranking (optional, off by default).** `LOSS_DESK_POLICY_RERANK` = `off` (default) or `on`. When on, the top 8 combined results go to Claude Haiku 5.5 through the FDE gateway, which only puts them in order of how well each answers the search:
   - It sees only the redacted search text and the candidate passages, which are policy wording (no names, addresses or amounts from the declarations).
-  - It may only reorder the candidates it was given. Any id it returns that wasn't in the list is dropped, and a candidate it leaves out keeps its place after the ones it ranked. It can't add a passage, change a label or change any text.
+  - It may only reorder the candidates it was given. Any id it returns that wasn't in the list is dropped. A candidate it leaves out is not shown (since W2-05), so an empty list means no passage answers the search and the page says nothing matches. It can't add a passage, change a label or change any text.
   - Every result still comes from the claim's own document, in the version in force on the loss date, because scoping happens before ranking and re-ranking can't change that.
   - If the call fails, times out, hits the rate limit or replies in an unexpected shape, the combined order is shown, and the page says re-ranking was not used.
   - The prompt lives in `app/modernization/prompts.py`; re-rank requests and replies are never logged, only counts, timings and token usage.
