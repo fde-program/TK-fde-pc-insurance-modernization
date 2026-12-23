@@ -85,6 +85,15 @@ uv run python -m scripts.eval_policy_search --mode titan           # adds meanin
 uv run python -m scripts.eval_policy_search --mode titan --rerank  # adds re-ranking off vs on
 ```
 
+## Missing-item assistant
+
+To check the assistant's drafts on our test claims, run the report (W3-09). It counts what it failed to ask for, what it asked for needlessly and drafts that broke a rule, and searches everything sent to the AI for names, addresses and old references. The full report, with every draft side by side, is `.local/next-step-eval.html`:
+
+```bash
+uv run python -m scripts.eval_next_step                 # standard drafts, no network
+uv run python -m scripts.eval_next_step --mode gateway  # and the real AI, twice per test claim
+```
+
 ## Inspect state
 
 The local SQLite file is `.local/loss-desk.db` and is ignored by Git.

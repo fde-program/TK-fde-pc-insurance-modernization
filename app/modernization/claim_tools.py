@@ -22,7 +22,7 @@ from typing import Any
 from app.domain import Permission, can
 from app.modernization import model_log
 from app.modernization.claim_context import Redactor, build_claim_packet
-from app.modernization.missing_items import claim_origin, find_missing
+from app.modernization.missing_items import Who, claim_origin, find_missing, in_customer_words
 from app.modernization.policy_search import PolicySearch
 from app.modernization.request_memory import first_asked, request_id, usual_recipient
 from app.repositories import Repositories
@@ -272,15 +272,17 @@ class ClaimLookups:
                 "sources": list(item.sources),
             }
 
+        extras = {}
+        if items[0].who is Who.CUSTOMER:
+            extras["ask_the_customer_for"] = in_customer_words(found)
+        if earlier:
+            extras["first_asked_on"] = earlier["approved_at"][:10]
+            extras["first_asked_in"] = request_id(earlier)
         return LookupReply(
             LookupStatus.FOUND,
             tuple(dict.fromkeys(source for item in items for source in item.sources)),
             {
-                "next": {
-                    **view(items[0]),
-                    "first_asked_on": earlier["approved_at"][:10] if earlier else None,
-                    "first_asked_in": request_id(earlier) if earlier else None,
-                },
+                "next": {**view(items[0]), **extras},
                 "after_that": [view(item) for item in items[1:]],
             },
         )
@@ -296,7 +298,10 @@ class ClaimLookups:
         rows = self._earlier_requests()
         if not rows:
             nothing = LOOKUPS[GET_EARLIER_REQUESTS].nothing
-            return LookupReply(LookupStatus.NOTHING_FOUND, (), nothing)
+            # Without the second sentence, the AI often told the customer so.
+            return LookupReply(
+                LookupStatus.NOTHING_FOUND, (), f"{nothing}. Leave this out of the note."
+            )
         return LookupReply(
             LookupStatus.FOUND,
             tuple(request_id(row) for row in rows),

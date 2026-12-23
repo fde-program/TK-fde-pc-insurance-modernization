@@ -18,7 +18,6 @@ from datetime import date
 from enum import StrEnum
 from typing import Any
 
-from app.domain import VERIFIED_EVIDENCE_REQUIRED
 from app.modernization.claim_assistant import (
     _ANSWER_FIGURE_RE,
     _PACKET_FIGURE_RE,
@@ -26,13 +25,17 @@ from app.modernization.claim_assistant import (
     gives_decision_advice,
 )
 from app.modernization.claim_context import EMAIL_RE, PHONE_RE, REDACTED_NAME, Redactor
+from app.modernization.claim_tools import LOOKUPS
 from app.modernization.missing_items import (
+    COUNT_WORDS,
     Item,
     MissingItems,
     Origin,
     Who,
     claim_origin,
     find_missing,
+    in_customer_words,
+    still_needed,
 )
 from app.modernization.request_agent import STANDARD, Ended, NextStepNote, RunResult
 from app.modernization.request_memory import (
@@ -76,7 +79,6 @@ def _addressed_to(item: Item) -> str:
 
 # --- Standard drafts --------------------------------------------------------------------------
 
-_COUNTS = {1: "one", 2: "two", 3: "three"}
 # What a customer can send, by the app's evidence categories.
 _EXAMPLES = {
     "photo_note": "photos of the damage",
@@ -86,10 +88,6 @@ _EXAMPLES = {
 }
 
 
-def still_needed(missing: MissingItems) -> int:
-    return max(0, VERIFIED_EVIDENCE_REQUIRED - len(missing.verified) - len(missing.waiting))
-
-
 def _held_categories(claim: Mapping[str, Any]) -> set[str]:
     return {item["category"] for item in claim["evidence"] if item["status"] != "REJECTED"}
 
@@ -97,13 +95,6 @@ def _held_categories(claim: Mapping[str, Any]) -> set[str]:
 def _long_date(iso: str) -> str:
     day = date.fromisoformat(iso[:10])
     return f"{day:%B} {day.day}, {day.year}"
-
-
-def _needed(missing: MissingItems) -> str:
-    count = still_needed(missing)
-    more = " more" if missing.verified else ""
-    things = "document or photo" if count == 1 else "documents or photos"
-    return f"{_COUNTS.get(count, count)}{more} {things} showing what happened or what was damaged"
 
 
 def partner_note(
@@ -122,9 +113,9 @@ def partner_note(
             "record, so please send them to us and tell us which version is right."
         )
     lines += [
-        f"We also need {_needed(missing)}, if you have them."
+        f"We also need {in_customer_words(missing)}, if you have them."
         if claim_origin(claim).has_other_version
-        else f"We need {_needed(missing)}, if you have them.",
+        else f"We need {in_customer_words(missing)}, if you have them.",
         "Please put the claim number on anything you send.",
         "Thank you,\nJuniper Vale Mutual Claims",
     ]
@@ -153,7 +144,7 @@ def standard_draft(
         if needed:
             records = "record" if needed == 1 else "records"
             lines.append(
-                f"After that, the claim will still need {_COUNTS.get(needed, needed)} more "
+                f"After that, the claim will still need {COUNT_WORDS.get(needed, needed)} more "
                 f"evidence {records}."
             )
         if earlier:
@@ -167,7 +158,8 @@ def standard_draft(
         lines = [
             f"Dear {claim['holder_name']},",
             f"We are working on claim {number}, for the {loss} on "
-            f"{_long_date(claim['incident_date'])}. To continue, we need {_needed(missing)}.",
+            f"{_long_date(claim['incident_date'])}. "
+            f"To continue, we need {in_customer_words(missing)}.",
         ]
         if earlier:
             lines.insert(1, f"This is a reminder. We first asked for this on {first_day}.")
@@ -260,10 +252,23 @@ _YOU_REPORTED_RE = re.compile(
 _ASKED_BEFORE_RE = re.compile(
     r"\bremind\w*\b|\bfollow(?:ing)?[- ]?up\b"
     r"|\bwe(?:'ve| have)?\s+(?:\w+\s+){0,2}(?:asked|requested|wrote|written|contacted)\b"
+    r"|\b(?:been|was|were) (?:asked|requested)\b.{0,40}\b(?:from you|before)\b"
     r"|\b(?:earlier|previous|prior|last|first|second) (?:request|letter|message|note)\b",
     re.I,
 )
 _CONTACT_RE = re.compile(r"https?://|\bwww\.|@", re.I)
+# How to send things. We have no record of any channel, so the adjuster adds it.
+_CHANNEL_RE = re.compile(
+    r"\bportal\b|\breply(?:ing)? to this\b|\byour account\b|\busual (?:channel|way|route)\b"
+    r"|\bby (?:e-?mail|post|mail|phone|text)\b",
+    re.I,
+)
+# Telling a customer we hold something. Wrong when what we hold was rejected.
+_WE_HOLD_RE = re.compile(
+    r"\balready\b|\bon file\b|\bwe (?:hold|have your|have the|have received your)\b"
+    r"|\bneed(?:ed)? again\b|\b(?:don't|do not|no) need to (?:re)?send\b",
+    re.I,
+)
 _PERSONAL_RE = re.compile(
     r"\b(?:bank|account number|routing|social security|ssn|passwords?|passcode|card number|"
     r"credit card|date of birth|licen[cs]e number|passport)\b",
@@ -297,7 +302,8 @@ _HELD_WORDS = {
     "statement": r"statements?",
     "report": r"reports?",
 }
-_ANOTHER_RE = re.compile(r"\b(?:another|additional|second|different|other|further|new)\b", re.I)
+# "Your estimate is on file, so please don't send it again" is fine.
+_NOT_ASKING_RE = re.compile(r"\b(?:don't|do not|no need|needn't)\b", re.I)
 _RECORD_RE = re.compile(r"\bJVM-[A-Z]{2,}-[A-Z0-9-]*\d\b")
 _PLACEHOLDER_RE = re.compile(r"\[[^\]]*\]")
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -337,7 +343,7 @@ def _asks_for_held(note: str, claim: Mapping[str, Any]) -> bool:
     held = _held_categories(claim)
     titles = [item["title"].lower() for item in claim["evidence"] if item["status"] != "REJECTED"]
     for sentence in _SENTENCE_RE.split(note):
-        if not _ASK_RE.search(sentence) or _ANOTHER_RE.search(sentence):
+        if not _ASK_RE.search(sentence) or _NOT_ASKING_RE.search(sentence):
             continue
         if any(title and title in sentence.lower() for title in titles):
             return True
@@ -363,10 +369,12 @@ def problem_with(
 
     item = missing.next_item
     text = note.note.strip().replace("\u2019", "'")
-    cited = "\n".join(read.get(source, "") for source in note.sources)
+    # A lookup's name isn't a record. Listing one is harmless beside a real record.
+    sources = _records_cited(note)
+    cited = "\n".join(read.get(source, "") for source in sources)
     if item is None or not text or len(text) > MAX_NOTE_CHARS:
         return "draft_shape"
-    if not note.sources or any(source not in read for source in note.sources):
+    if not sources or any(source not in read for source in sources):
         return "draft_unread_record"
     known_records = {claim["claim_number"], claim["policy_number"], *read}
     if any(match not in known_records for match in _RECORD_RE.findall(text)):
@@ -387,7 +395,7 @@ def problem_with(
         match.group().lower() not in cited.lower() for match in _DEADLINE_RE.finditer(text)
     ):
         return "draft_date"
-    if _POLICY_TERM_RE.search(text) and not any("-DOC-" in source for source in note.sources):
+    if _POLICY_TERM_RE.search(text) and not any("-DOC-" in source for source in sources):
         return "draft_policy_term"
     if origin.from_partner and _YOU_REPORTED_RE.search(text):
         return "draft_you_told_us"
@@ -400,6 +408,8 @@ def problem_with(
             text
         ) or not _ASKED_BEFORE_RE.search(text):
             return "draft_not_a_reminder"
+    if _PERSONAL_RE.search(text):
+        return "draft_other_item"
     if kind_of(item) is Kind.INTERNAL:
         if _TO_CUSTOMER_RE.search(text):
             return "draft_wrong_reader"
@@ -407,7 +417,11 @@ def problem_with(
         return "" if all(number in text for number in missing.waiting) else "draft_other_item"
     if not text.startswith(f"Dear {REDACTED_NAME}") or _TO_STAFF_RE.search(text):
         return "draft_wrong_reader"
-    if _PERSONAL_RE.search(text) or not _ASK_RE.search(text):
+    if _CHANNEL_RE.search(text):
+        return "draft_contact_details"
+    if any(item["status"] == "REJECTED" for item in claim["evidence"]) and _WE_HOLD_RE.search(text):
+        return "draft_rejected_evidence"
+    if not _ASK_RE.search(text):
         return "draft_other_item"
     counts = {
         _COUNT_WORDS.get(match["n"].lower()) or int(match["n"])
@@ -415,7 +429,19 @@ def problem_with(
     }
     if counts - {still_needed(missing)}:
         return "draft_other_item"
-    return "draft_already_held" if _asks_for_held(text, claim) else ""
+    if _asks_for_held(text, claim):
+        return "draft_already_held"
+    needed = still_needed(missing)
+    says = rf"{COUNT_WORDS.get(needed, needed)}|{needed}"
+    if needed == 1:
+        says += "|another|an additional|a further"
+    if not re.search(rf"\b(?:{says})\b", text, re.I):
+        return "draft_no_count"
+    return ""
+
+
+def _records_cited(note: NextStepNote) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(source for source in note.sources if source not in LOOKUPS))
 
 
 def _system_names(claim: Mapping[str, Any], origin: Origin) -> tuple[str, ...]:
@@ -481,7 +507,7 @@ def with_draft(
         item.code,
         _addressed_to(item),
         text.replace(REDACTED_NAME, name),
-        tuple(dict.fromkeys(note.sources)),
+        _records_cited(note),
         by_ai=True,
         **extras,
     )

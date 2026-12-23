@@ -184,7 +184,13 @@ def test_a_repeat_from_the_ai_must_say_when_we_first_asked(client, app, extra, s
 
 
 @pytest.mark.parametrize(
-    "extra", ["This is a reminder.", "We already asked you for this.", "See our earlier letter."]
+    "extra",
+    [
+        "This is a reminder.",
+        "We already asked you for this.",
+        "See our earlier letter.",
+        "Nothing has been requested from you on this claim before.",
+    ],
 )
 def test_the_ai_cant_say_we_asked_when_we_didnt(client, app, extra):
     assert check(app, ASK, ["CLAIM"]) == ""
@@ -196,7 +202,7 @@ def test_the_ai_is_told_the_first_date_by_the_app(client, app):
         reply = lookups_for(app, claim=CLAIM).run("get_missing_items")
         return json.loads(reply.to_json())["content"]["next"]
 
-    assert next_item()["first_asked_on"] is None
+    assert "first_asked_on" not in next_item()
     approve(client, CLAIM)
     backdate(app)
     assert next_item()["first_asked_on"] == "2026-12-20"

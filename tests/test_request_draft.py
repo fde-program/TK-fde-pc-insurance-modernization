@@ -126,7 +126,7 @@ def test_good_notes_pass(seeded):
     assert check(seeded, DESK, GOOD) == ""
     assert check(seeded, INTERNAL, GOOD_INTERNAL, ["JVM-EV-260043"]) == ""
     partner = "Dear [policyholder], a claim was reported for wind damage on 10/29/2026. "
-    assert check(seeded, PARTNER, partner + "Please send photos or a repair estimate.") == ""
+    assert check(seeded, PARTNER, partner + "Please send two photos or estimates.") == ""
 
 
 @pytest.mark.parametrize(
@@ -166,6 +166,8 @@ def test_good_notes_pass(seeded):
         ("Send them to claims@example.test.", "draft_contact_details"),
         ("Upload them at https://example.test.", "draft_contact_details"),
         ("Call 555-201-7788.", "draft_contact_details"),
+        ("Upload them through your portal account.", "draft_contact_details"),
+        ("Please send them by replying to this message.", "draft_contact_details"),
         ("Send them to [property address].", "draft_blank"),
         # The wrong reader, or something else than the next item
         ("Ask the customer for them.", "draft_wrong_reader"),
@@ -188,6 +190,9 @@ def test_a_request_that_breaks_a_rule_is_refused(seeded, extra, reason):
         (GOOD, ["CLAIM", "JVM-EV-999999"], "draft_unread_record"),
         (GOOD, ["COVERAGE"], "draft_date"),  # the date is in CLAIM, which it didn't cite
         ("Dear [policyholder], thank you.", ["CLAIM"], "draft_other_item"),
+        ("Dear [policyholder], please send photos.", ["CLAIM"], "draft_no_count"),
+        (GOOD, ["CLAIM", "get_missing_items"], ""),
+        (GOOD, ["get_missing_items"], "draft_unread_record"),
         ("Dear [policyholder], please send photos. " * 50, ["CLAIM"], "draft_shape"),
         ("   ", ["CLAIM"], "draft_shape"),
         ("Please send photos of the damage.", ["CLAIM"], "draft_wrong_reader"),
@@ -226,7 +231,7 @@ def test_an_internal_note_is_never_worded_for_the_customer(seeded, text, reason)
     ],
 )
 def test_a_partner_claim_never_says_you_told_us(seeded, words):
-    text = f"Dear [policyholder], please send photos. {words}"
+    text = f"Dear [policyholder], please send two photos. {words}"
     assert check(seeded, PARTNER, text) == "draft_you_told_us"
     assert check(seeded, DESK, text) == ""
 
@@ -249,14 +254,18 @@ def test_asking_for_something_we_hold_is_refused(seeded):
 
     assert result("please send a repair estimate.") == "draft_already_held"
     assert result("please send the kitchen repair estimate.") == "draft_already_held"
-    assert result("we have the repair estimate. Please send photos of the damage.") == ""
-    assert result("please send one more document, such as a second estimate.") == ""
+    assert result("we have the repair estimate. Please send one photo of the damage.") == ""
+    assert (
+        result("please send one more document, such as a second estimate.") == "draft_already_held"
+    )
+    assert result("please send one more photo.") == ""
+    assert result("don't send the repair estimate again. Please send one photo.") == ""
 
 
 def test_an_amount_in_a_cited_record_is_allowed(seeded):
     claim = claim_of(seeded, DESK)
     read = {"CLAIM": "incident_date: 2026-10-28 summary: the shop said $4,800 within 14 days"}
-    ask = "Dear [policyholder], please send the $4,800 invoice within 14 days."
+    ask = "Dear [policyholder], please send two documents, like the $4,800 bill, within 14 days."
 
     def result(sources):
         return problem_with(
@@ -372,3 +381,33 @@ def test_a_draft_is_never_saved(client, app):
     after = [line for line in dump(app) if "assistant_run" not in line]
     assert after == before
     assert not any("Please put the claim number" in line for line in dump(app))
+
+
+def test_a_customer_is_never_told_we_hold_rejected_evidence(seeded):
+    claim = claim_of(seeded, DESK)
+    claim["evidence"] = [
+        {
+            "evidence_number": "JVM-EV-1",
+            "status": "REJECTED",
+            "category": "estimate",
+            "title": "Bid",
+        }
+    ]
+
+    def result(extra):
+        return problem_with(
+            NextStepNote(note=f"{GOOD} {extra}", sources=["CLAIM"]),
+            claim=claim,
+            missing=find_missing(claim),
+            origin=claim_origin(claim),
+            read={"CLAIM": f"incident_date: {claim['incident_date']}"},
+        )
+
+    assert result("") == ""
+    assert result("Your estimate is on file.") == "draft_rejected_evidence"
+    assert result("We already have your estimate.") == "draft_rejected_evidence"
+
+
+def test_an_internal_note_never_mentions_bank_details(seeded):
+    text = f"{GOOD_INTERNAL} The letter asks for bank details."
+    assert check(seeded, INTERNAL, text, ["JVM-EV-260043"]) == "draft_other_item"

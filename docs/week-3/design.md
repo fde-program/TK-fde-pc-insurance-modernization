@@ -274,7 +274,7 @@ Next time, what's missing is worked out fresh. If the same item was already aske
 | --- | --- |
 | Does the gateway accept several lookups in one conversation, through LangChain and MCP? | **Yes.** Checked on 12/23 with made-up data: two AI calls, about 1,650 tokens, 5.6 seconds |
 | `langchain.mcp` is in beta and may change | Exact versions are locked, and only one file imports it |
-| The daily AI allowance is small, and a run can take up to six calls | Measure calls per run on the first test claims, and lower the limit if needed |
+| The daily AI allowance is small, and a run can take up to six calls | Measured on 12/23 over 30 real AI drafts: 2.0 calls and about 5,200 tokens per request, so the limit of six stays as a ceiling |
 | Which documents does each type of loss need? | No list exists (Kwame, 12/23). Working assumption: two verified records for every type of loss |
 | Partner claims: policyholder or partner? | We recommend the policyholder, chosen by the adjuster. Sent to Kwame for his view |
 

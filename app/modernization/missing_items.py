@@ -170,6 +170,26 @@ def find_missing(claim: Mapping[str, Any]) -> MissingItems:
     )
 
 
+def still_needed(missing: MissingItems) -> int:
+    """Records still to come, once everything waiting for review is verified."""
+
+    return max(0, VERIFIED_EVIDENCE_REQUIRED - len(missing.verified) - len(missing.waiting))
+
+
+COUNT_WORDS = {1: "one", 2: "two", 3: "three"}
+
+
+def in_customer_words(missing: MissingItems) -> str:
+    """What to ask a customer or partner for, without our internal terms."""
+
+    count = still_needed(missing)
+    more = " more" if missing.verified else ""
+    things = "document or photo" if count == 1 else "documents or photos"
+    return (
+        f"{COUNT_WORDS.get(count, count)}{more} {things} showing what happened or what was damaged"
+    )
+
+
 def claim_origin(claim: Mapping[str, Any]) -> Origin:
     """Who reported the claim. A system account is never presented as a person."""
 

@@ -106,7 +106,7 @@ REASONS: dict[str, str] = {
     "draft_unread_record": "it relied on a record the assistant didn't read",
     "draft_decision_hint": "it mentioned cover, payment or a decision",
     "draft_system_name": "it named one of our systems or an old case reference",
-    "draft_contact_details": "it contained contact details or a link",
+    "draft_contact_details": "it gave a link, contact details or a way to send things",
     "draft_blank": "it left a blank to fill in",
     "draft_amount": "it gave an amount that isn't in the records it relied on",
     "draft_date": "it gave a date or deadline that isn't in the records it relied on",
@@ -114,7 +114,9 @@ REASONS: dict[str, str] = {
     "draft_you_told_us": "it said the customer reported this, and we don't know who did",
     "draft_wrong_reader": "it was written to the wrong reader",
     "draft_other_item": "it wasn't only about the next missing item",
+    "draft_no_count": "it didn't say how many items we need",
     "draft_already_held": "it asked for something already on the claim",
+    "draft_rejected_evidence": "it said we hold something, when evidence here was rejected",
     "draft_not_a_reminder": "it didn't say when we first asked for this",
     "draft_false_reminder": "it said we asked before, and we have no record of that",
 }
