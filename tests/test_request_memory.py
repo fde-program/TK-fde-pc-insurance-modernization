@@ -129,7 +129,9 @@ def test_a_check_of_newer_evidence_is_not_a_reminder(client, app):
     assert "data-reminder" not in prepare(client, claim=INTERNAL).text
 
 
-def test_earlier_requests_are_cleaned_before_the_ai_sees_them(client, app):
+def test_the_wording_of_an_earlier_request_never_reaches_the_ai(client, app):
+    """An adjuster can type anyone's name into a request, and no redactor knows them all."""
+
     record = app.state.repositories.get_claim(CLAIM)
     secrets = [
         record["holder_name"],
@@ -137,6 +139,8 @@ def test_earlier_requests_are_cleaned_before_the_ai_sees_them(client, app):
         "riley@example.test",
         "555-201-7788",
         "AS400-123456",
+        "Jordan Alvarez",  # not on this claim, so the redactor can't know the name
+        "zebra",
     ]
     approve(client, CLAIM, text=f"Dear {', '.join(secrets)}: please send photos.")
     agent, model = agent_with(
@@ -144,7 +148,7 @@ def test_earlier_requests_are_cleaned_before_the_ai_sees_them(client, app):
     )
     agent.run(CLAIM, actor_id="eli.brooks", needs_note=True, run_id="t")
     sent = " ".join(str(message.content) for message in model.seen[-1])
-    assert "please send photos" in sent and "[policyholder]" in sent
+    assert "REQUEST-1" in sent and "approved_on" in sent
     for secret in secrets:
         assert secret not in sent
 

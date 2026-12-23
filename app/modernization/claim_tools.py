@@ -294,7 +294,6 @@ class ClaimLookups:
         return rows
 
     def _requests(self) -> LookupReply:
-        redact = _redactor(self._load())
         rows = self._earlier_requests()
         if not rows:
             nothing = LOOKUPS[GET_EARLIER_REQUESTS].nothing
@@ -302,6 +301,8 @@ class ClaimLookups:
             return LookupReply(
                 LookupStatus.NOTHING_FOUND, (), f"{nothing}. Leave this out of the note."
             )
+        # Never the wording: the adjuster may have typed in someone else's name, and the redactor
+        # only knows the policyholder's. These fields are all fixed codes, dates and numbers.
         return LookupReply(
             LookupStatus.FOUND,
             tuple(request_id(row) for row in rows),
@@ -312,7 +313,6 @@ class ClaimLookups:
                     "item": row["item"],
                     "asked_of": row["recipient"],
                     "approved_on": row["approved_at"][:10],
-                    "text": redact(row["approved_text"]),
                     "note": "Asked for. This does not mean it was received.",
                 }
                 for row in rows
