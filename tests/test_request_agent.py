@@ -568,7 +568,7 @@ def test_a_failed_run_still_leaves_its_record_and_says_so(client, app, monkeypat
     )
     page = prepare(client).text
     assert "Couldn't read the evidence, so nothing was drafted" in page
-    assert "data-draft-pending" not in page
+    assert "data-draft=" not in page
     (saved,) = app.state.repositories.list_assistant_runs(CLAIM)
     assert saved["ended"] == "lookup_failed"
     assert [step["result"] for step in saved["steps"]] == ["found", "failed"]
@@ -597,13 +597,6 @@ def test_the_page_says_when_the_ai_was_not_used(client):
     assert "The AI model was not used." in page
     assert "the AI service is turned off on this server" in page
     assert 'data-next-item="verify_evidence"' in page
-
-
-def test_the_page_never_shows_an_unchecked_note(client, app):
-    app.state.request_agent, _ = agent_with(
-        app, turn(call("get_missing_items")), note("Unchecked words.")
-    )
-    assert "Unchecked words." not in prepare(client).text
 
 
 def test_earlier_runs_are_listed_and_open_their_lookups(client):
@@ -638,7 +631,7 @@ def test_no_role_and_no_token_are_refused(client, app):
 def test_a_claim_with_nothing_to_prepare_has_no_button_and_never_calls_the_ai(client, app, claim):
     app.state.request_agent, model = agent_with(app, note())
     page = prepare(client, claim=claim).text
-    assert "There is nothing to prepare on this claim" in page
+    assert "There is nothing to draft." in page
     assert "Prepare the next step</button>" not in page
     assert model.seen == []
 

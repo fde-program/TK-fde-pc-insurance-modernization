@@ -196,7 +196,10 @@ Code picks the kind of note and who it is for. The AI writes only the text and l
 - contains an amount or date that isn't in the records it read;
 - cites a record it didn't read;
 - contains a system account name or an `AS400` reference;
-- says "you told us" on a partner claim.
+- says "you told us" on a partner claim, or thanks the customer for reporting it;
+- sets a deadline, or gives a link, email address or phone number;
+- is written to the wrong reader, or uses our internal wording in a customer request;
+- asks for a kind of evidence we already hold.
 
 These checks catch known patterns, not every bad sentence. That is why an adjuster reads every draft.
 

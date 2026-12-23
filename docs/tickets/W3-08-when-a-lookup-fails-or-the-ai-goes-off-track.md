@@ -23,8 +23,8 @@ If a lookup fails, the page says so. A gap in our system is never turned into a 
 ## Acceptance criteria
 
 - [x] "Found nothing" and "couldn't look" are different results in the code, and have different messages on the page.
-- [ ] A failed lookup never produces a draft.
-- [ ] Every row in the table has a test.
+- [x] A failed lookup never produces a draft.
+- [x] Every row in the table has a test.
 - [x] The step limit and its reason are written down in ADR 0009.
 - [x] Logs hold only lookup names, counts, timings and error codes. They never hold claim text, drafts or names.
 
@@ -32,4 +32,4 @@ If a lookup fails, the page says so. A gap in our system is never turned into a 
 
 Run the planned tests, which make each lookup fail in turn with a fake model.
 
-Tests: [test_request_agent.py](../../tests/test_request_agent.py). The two open criteria are proven once drafts are on the page (W3-03).
+Tests: [test_request_agent.py](../../tests/test_request_agent.py). What the page shows: [test_request_draft.py](../../tests/test_request_draft.py).

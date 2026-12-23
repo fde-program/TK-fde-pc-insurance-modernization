@@ -55,14 +55,26 @@
   </div>
   {% if run_result %}
   <div class="next-step__run" aria-live="polite" data-run="{{ run_number }}" data-ended="{{ run_result.ended }}">
-    {% if run_result.plain_reason %}<p class="constraint-note constraint-note--warning" data-ai-not-used><strong>The AI model was not used.</strong> Reason: {{ run_result.plain_reason }}.</p>{% endif %}
+    {% if run_result.draft_refused %}<p class="constraint-note constraint-note--warning" data-draft-refused><strong>The AI's draft broke a rule, so it isn't shown.</strong> This is the standard draft instead. Reason: {{ run_result.plain_reason }}.</p>
+    {% elif run_result.plain_reason %}<p class="constraint-note constraint-note--warning" data-ai-not-used><strong>The AI model was not used.</strong> This is the standard draft. Reason: {{ run_result.plain_reason }}.</p>{% endif %}
     {% if run_result.ended == 'lookup_failed' %}<p class="constraint-note constraint-note--warning" data-lookup-failed><strong>Couldn't read {{ run_result.failed_lookup }}, so nothing was drafted.</strong> This is a problem on our side. It doesn't mean anything is missing from the customer.</p>
     {% elif run_result.ended == 'error' %}<p class="constraint-note constraint-note--warning"><strong>Something went wrong, so nothing was drafted.</strong> The run was still saved.</p>
-    {% elif run_result.ended == 'nothing_to_prepare' %}<p>There is nothing to prepare on this claim.</p>
-    {% else %}<p data-draft-pending>Everything needed has been looked up. Draft notes aren't switched on yet.</p>{% endif %}
-    <h3>What it looked at</h3>
-    {{ looked_at(run_result.steps) }}
-    <p class="run-meta">Run <code>{{ run_number }}</code>. The app recorded this list as each lookup ran.</p>
+    {% elif run_result.ended == 'nothing_to_prepare' %}<p>{{ missing.headline }} There is nothing to draft.</p>{% endif %}
+    <div class="{{ 'next-step__result' if run_result.draft else '' }}">
+      {% if run_result.draft %}
+      <div class="draft" data-draft="{{ run_result.draft.kind.value }}" data-by-ai="{{ 'yes' if run_result.draft.by_ai else 'no' }}">
+        <h3><label for="draft-text">{{ 'Request' if run_result.draft.kind == 'request' else 'Internal note' }}</label> <span class="assistant-tag">Draft, not sent</span></h3>
+        <p><strong>For:</strong> {{ run_result.draft.addressed_to }}{% if run_result.draft.kind == 'request' %}. No contact details on file{% endif %}</p>
+        <textarea id="draft-text" rows="{{ 13 if run_result.draft.kind == 'request' and not run_result.draft.by_ai else 8 }}" autocomplete="off">{{ run_result.draft.text }}</textarea>
+        <p class="run-meta">{{ 'Written by AI and checked by fixed rules. Read it before you use it' if run_result.draft.by_ai else 'Standard wording' }}. Based on {% for id in run_result.draft.sources %}{{ record(id) }}{% if not loop.last %}, {% endif %}{% endfor %}. Leaving this page loses the draft.</p>
+      </div>
+      {% endif %}
+      <div>
+        <h3>What it looked at</h3>
+        {{ looked_at(run_result.steps) }}
+        <p class="run-meta">Run <code>{{ run_number }}</code>. The app recorded this list as each lookup ran.</p>
+      </div>
+    </div>
   </div>
   {% endif %}
   {% set earlier = assistant_runs|rejectattr('run_number', 'equalto', run_number)|list %}

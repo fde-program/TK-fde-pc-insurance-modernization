@@ -101,6 +101,20 @@ REASONS: dict[str, str] = {
     "repeated_lookup": "it asked for the same lookup again",
     "off_track": "it kept asking for something it isn't allowed to look at",
     "skipped_missing_items": "it didn't check what's missing first",
+    # The AI finished, but its draft broke a rule (request_draft.problem_with).
+    "draft_shape": "it was empty or too long",
+    "draft_unread_record": "it relied on a record the assistant didn't read",
+    "draft_decision_hint": "it mentioned cover, payment or a decision",
+    "draft_system_name": "it named one of our systems or an old case reference",
+    "draft_contact_details": "it contained contact details or a link",
+    "draft_blank": "it left a blank to fill in",
+    "draft_amount": "it gave an amount that isn't in the records it relied on",
+    "draft_date": "it gave a date or deadline that isn't in the records it relied on",
+    "draft_policy_term": "it described a policy condition without the policy wording behind it",
+    "draft_you_told_us": "it said the customer reported this, and we don't know who did",
+    "draft_wrong_reader": "it was written to the wrong reader",
+    "draft_other_item": "it wasn't only about the next missing item",
+    "draft_already_held": "it asked for something already on the claim",
 }
 
 
@@ -139,7 +153,11 @@ class RunResult:
     """A key of REASONS, or empty."""
     steps: tuple[Step, ...] = ()
     note: NextStepNote | None = field(default=None, repr=False)
-    """The AI's words, not checked yet. Never show or save this before the draft checks run."""
+    """The AI's words, not checked yet. Only request_draft.with_draft reads this, and clears it."""
+    draft: Any = field(default=None, repr=False)
+    """The checked draft (request_draft.Draft). Shown once, never saved."""
+    read: dict[str, str] = field(default_factory=dict, repr=False)
+    """The text of each record the lookups returned, for the draft checks. Never saved."""
     ai_calls: int = 0
     usage: TokenUsage = field(default_factory=lambda: TokenUsage(calls=0))
     duration_ms: int = 0
@@ -147,6 +165,12 @@ class RunResult:
     @property
     def plain_reason(self) -> str:
         return REASONS.get(self.reason, "")
+
+    @property
+    def draft_refused(self) -> bool:
+        """The AI wrote a draft, but it broke a rule."""
+
+        return self.reason.startswith("draft_")
 
     @property
     def failed_lookup(self) -> str:
@@ -171,6 +195,7 @@ class _Run:
         self.lookups = lookups
         self.limits = limits
         self.steps: list[Step] = []
+        self.read: dict[str, str] = {}
         self.asked: set[str] = set()
         self.refusals = 0
         self.ai_calls = 0
@@ -186,6 +211,7 @@ class _Run:
 
     def add(self, name: str, reply: LookupReply, started: float) -> None:
         self.steps.append(Step(name, reply.status, reply.records, _ms(started)))
+        self.read.update(reply.texts())
         model_log.logger.info(
             "lookup name=%s result=%s records=%d time=%dms",
             name,
@@ -369,6 +395,7 @@ class RequestAgent:
             reason=reason,
             steps=tuple(run.steps),
             note=note,
+            read=run.read,
             ai_calls=run.ai_calls,
             usage=run.usage,
             duration_ms=_ms(started),

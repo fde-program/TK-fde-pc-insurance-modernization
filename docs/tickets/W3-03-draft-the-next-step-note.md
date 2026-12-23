@@ -19,13 +19,13 @@ An editable draft marked **Draft, not sent**, with the records behind it. There 
 
 ## Acceptance criteria
 
-- [ ] The draft deals only with items on the "what's missing" list. A request asks only for items the customer can provide.
-- [ ] It never asks for something already on the claim.
-- [ ] It never says or hints that the claim is covered, or will be approved, denied or paid.
-- [ ] It states no amount, deadline or policy condition that isn't in a cited record.
-- [ ] An internal note is never worded or addressed as a message to the customer.
-- [ ] If nothing is missing, there is no draft, and the page says why.
-- [ ] A draft that breaks one of these rules is never shown. The standard draft is shown instead, with the reason.
+- [x] The draft deals only with items on the "what's missing" list. A request asks only for items the customer can provide.
+- [x] It never asks for something already on the claim.
+- [x] It never says or hints that the claim is covered, or will be approved, denied or paid.
+- [x] It states no amount, deadline or policy condition that isn't in a cited record.
+- [x] An internal note is never worded or addressed as a message to the customer.
+- [x] If nothing is missing, there is no draft, and the page says why.
+- [x] A draft that breaks one of these rules is never shown. The standard draft is shown instead, with the reason.
 
 ## How to check
 
@@ -33,4 +33,4 @@ An editable draft marked **Draft, not sent**, with the records behind it. There 
 - `JVM-CL-260015`: an internal note asking our reviewer to check `JVM-EV-260043`.
 - `JVM-CL-260014`: no draft, because nothing is missing.
 
-Tests (planned): `tests/test_request_draft.py`.
+Tests: [test_request_draft.py](../../tests/test_request_draft.py). The checks look for known patterns, so they can't catch every bad sentence. That's why an adjuster reads every draft.

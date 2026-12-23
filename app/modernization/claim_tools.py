@@ -107,6 +107,17 @@ class LookupReply:
             ensure_ascii=False,
         )
 
+    def texts(self) -> dict[str, str]:
+        """Each record's own text, by id. What's missing names records but quotes none."""
+
+        if self.status is not LookupStatus.FOUND:
+            return {}
+        if isinstance(self.content, list):
+            return {item["id"]: json.dumps(item, ensure_ascii=False) for item in self.content}
+        if isinstance(self.content, dict):
+            return {key: self.content[key] for key in self.records if key in self.content}
+        return {}
+
     @classmethod
     def from_json(cls, text: str) -> LookupReply:
         """Read a reply back. Anything empty or unexpected is a failed lookup."""

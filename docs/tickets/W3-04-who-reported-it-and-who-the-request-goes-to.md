@@ -27,8 +27,8 @@ We replayed the recorded overnight partner traffic on a test database:
 
 ## Acceptance criteria
 
-- [ ] A draft is never addressed to the intake connection or any other system account.
-- [ ] On a partner claim, the draft never says "you told us" or "you reported", because we don't know who did.
+- [x] A draft is never addressed to the intake connection or any other system account.
+- [x] On a partner claim, the draft never says "you told us" or "you reported", because we don't know who did.
 - [ ] The adjuster must confirm who the request is for before it can be approved (W3-06).
 - [ ] Choosing the partner switches to a standard note that holds only the claim number and what we need from them. It has no policyholder name, address or coverage.
 - [ ] The choice is saved with the approved request.
@@ -46,4 +46,4 @@ Run `uv run python -m scripts.pressure surge`, then open `JVM-CL-260017` (roadsi
 
 Kwame Asante asked for this recommendation on 12/23. It isn't confirmed yet.
 
-Tests: [test_missing_items.py](../../tests/test_missing_items.py) (who reported it, the partner's name, the warning); [test_fnol_v1.py](../../tests/test_fnol_v1.py) stays green. Planned: `tests/test_request_recipient.py`.
+Tests: [test_missing_items.py](../../tests/test_missing_items.py) (who reported it, the partner's name, the warning); [test_fnol_v1.py](../../tests/test_fnol_v1.py) stays green. [test_request_draft.py](../../tests/test_request_draft.py) (system names, "you told us"). Planned: `tests/test_request_recipient.py`.

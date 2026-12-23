@@ -26,10 +26,10 @@ A **What it looked at** list with the result: each lookup, the records it read (
 - [x] The saved run never holds claim text, search words, the draft or names.
 - [ ] An approved request keeps its run number, so it can be traced back to what the assistant looked at.
 - [x] Only an adjuster can start a run. Other roles are refused by the server.
-- [ ] Without the AI, the page still shows what's missing and offers a standard draft, and says plainly that the AI was not used (as in W1-03).
+- [x] Without the AI, the page still shows what's missing and offers a standard draft, and says plainly that the AI was not used (as in W1-03).
 
 ## How to check
 
 On `JVM-CL-260015`, click **Prepare the next step** and compare the steps with the claim page. Then set `LOSS_DESK_ASSISTANT=local` and repeat.
 
-Tests: [test_request_agent.py](../../tests/test_request_agent.py), with a fake model. Decision record: [ADR 0009](../adr/0009-missing-item-assistant.md). Still to come: the standard draft (W3-03) and the run number on an approved request (W3-06).
+Tests: [test_request_agent.py](../../tests/test_request_agent.py), with a fake model. Decision record: [ADR 0009](../adr/0009-missing-item-assistant.md). The standard draft: [test_request_draft.py](../../tests/test_request_draft.py). Still to come: the run number on an approved request (W3-06).

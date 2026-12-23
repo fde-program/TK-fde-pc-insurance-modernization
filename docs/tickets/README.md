@@ -13,13 +13,13 @@ The first version is due Thursday 12/24 at noon, with a walk-through with Dana o
 | Ticket | For | Size | Status | Criteria proven |
 | --- | --- | --- | --- | --- |
 | [W3-01 · See what's missing on a claim](W3-01-see-whats-missing-on-a-claim.md) | Adjusters | M | Built, ready to try | 8 of 8 |
-| [W3-02 · The assistant looks the claim up itself](W3-02-the-assistant-looks-the-claim-up-itself.md) | Adjusters | M | In progress | 9 of 11 |
-| [W3-03 · Draft the next-step note](W3-03-draft-the-next-step-note.md) | Adjusters | M | Approved | 0 of 7 |
-| [W3-04 · Who reported it, and who the request goes to](W3-04-who-reported-it-and-who-the-request-goes-to.md) | Adjusters, partners | M | In progress | 3 of 8 |
-| [W3-05 · Older and decided claims](W3-05-older-and-decided-claims.md) | Adjusters, compliance | S | In progress | 3 of 5 |
+| [W3-02 · The assistant looks the claim up itself](W3-02-the-assistant-looks-the-claim-up-itself.md) | Adjusters | M | In progress | 10 of 11 |
+| [W3-03 · Draft the next-step note](W3-03-draft-the-next-step-note.md) | Adjusters | M | Built, ready to try | 7 of 7 |
+| [W3-04 · Who reported it, and who the request goes to](W3-04-who-reported-it-and-who-the-request-goes-to.md) | Adjusters, partners | M | In progress | 5 of 8 |
+| [W3-05 · Older and decided claims](W3-05-older-and-decided-claims.md) | Adjusters, compliance | S | Built, ready to try | 5 of 5 |
 | [W3-06 · The adjuster approves every note](W3-06-the-adjuster-approves-every-note.md) | Adjusters, Dana | M | Approved | 0 of 7 |
 | [W3-07 · Remember what we already asked for](W3-07-remember-what-we-already-asked-for.md) | Adjusters, policyholders | M | Approved | 0 of 7 |
-| [W3-08 · When a lookup fails or the AI goes off track](W3-08-when-a-lookup-fails-or-the-ai-goes-off-track.md) | Adjusters, AI platform | M | In progress | 3 of 5 |
+| [W3-08 · When a lookup fails or the AI goes off track](W3-08-when-a-lookup-fails-or-the-ai-goes-off-track.md) | Adjusters, AI platform | M | Built, ready to try | 5 of 5 |
 | [W3-09 · Prove the drafts are right, and keep names out](W3-09-prove-the-drafts-are-right.md) | Dana, compliance | M | Approved | 0 of 7 |
 | [W3-10 · Week 3 demo and read-out](W3-10-week-3-demo-and-read-out.md) | Dana, Luis, program reviewers | S | Approved | 0 of 5 |
 

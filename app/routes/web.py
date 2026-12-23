@@ -21,6 +21,7 @@ from app.modernization.claim_tools import LOOKUPS
 from app.modernization.missing_items import claim_origin, find_missing
 from app.modernization.policy_search import PolicySearchResult
 from app.modernization.request_agent import REASONS
+from app.modernization.request_draft import with_draft
 from app.routes.context import page_context
 
 router = APIRouter()
@@ -228,7 +229,10 @@ def search_claim_policy(
 
 @router.post("/claims/{claim_number}/next-step", response_class=HTMLResponse)
 def prepare_next_step(request: Request, claim_number: str, csrf: str = Form(...)):
-    """Let the assistant look this claim up. Changes nothing on the claim; the run is saved."""
+    """Look this claim up and show a draft note. Changes nothing on the claim.
+
+    The run is saved, without content. The draft is shown once and never stored or logged.
+    """
 
     actor = require_permission(request, Permission.PREPARE_REQUEST)
     verify_csrf(request.app.state.settings.session_secret, actor.id, csrf)
@@ -236,13 +240,16 @@ def prepare_next_step(request: Request, claim_number: str, csrf: str = Form(...)
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found.")
     needs_note = find_missing(claim).next_item is not None
-    agent = request.app.state.request_agent
-    run_number, result = request.app.state.assistant_runs.record(
-        actor=actor,
-        claim_number=claim_number,
-        work=lambda number: agent.run(
+
+    def work(number: str):
+        result = request.app.state.request_agent.run(
             claim_number, actor_id=actor.id, needs_note=needs_note, run_id=number
-        ),
+        )
+        # Read again: someone may have changed the claim while the assistant was reading.
+        return with_draft(result, request.app.state.repositories.get_claim(claim_number))
+
+    run_number, result = request.app.state.assistant_runs.record(
+        actor=actor, claim_number=claim_number, work=work
     )
     return _render_claim(request, claim_number, run_number=run_number, run_result=result)
 
