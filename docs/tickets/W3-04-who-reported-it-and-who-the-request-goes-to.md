@@ -29,9 +29,9 @@ We replayed the recorded overnight partner traffic on a test database:
 
 - [x] A draft is never addressed to the intake connection or any other system account.
 - [x] On a partner claim, the draft never says "you told us" or "you reported", because we don't know who did.
-- [ ] The adjuster must confirm who the request is for before it can be approved (W3-06).
-- [ ] Choosing the partner switches to a standard note that holds only the claim number and what we need from them. It has no policyholder name, address or coverage.
-- [ ] The choice is saved with the approved request.
+- [x] The adjuster must confirm who the request is for before it can be approved (W3-06).
+- [x] Choosing the partner switches to a standard note that holds only the claim number and what we need from them. It has no policyholder name, address or coverage.
+- [x] The choice is saved with the approved request.
 - [x] A missing contact is shown as missing. It is never guessed.
 - [x] New partner claims keep the partner's name as sent. For earlier claims it shows as "not recorded".
 - [x] The partner message format and our replies to partners don't change, and the existing partner contract tests still pass.
@@ -46,4 +46,4 @@ Run `uv run python -m scripts.pressure surge`, then open `JVM-CL-260017` (roadsi
 
 Kwame Asante asked for this recommendation on 12/23. It isn't confirmed yet.
 
-Tests: [test_missing_items.py](../../tests/test_missing_items.py) (who reported it, the partner's name, the warning); [test_fnol_v1.py](../../tests/test_fnol_v1.py) stays green. [test_request_draft.py](../../tests/test_request_draft.py) (system names, "you told us"). Planned: `tests/test_request_recipient.py`.
+Tests: [test_missing_items.py](../../tests/test_missing_items.py) (who reported it, the partner's name, the warning); [test_fnol_v1.py](../../tests/test_fnol_v1.py) stays green. [test_request_draft.py](../../tests/test_request_draft.py) (system names, "you told us"). [test_request_recipient.py](../../tests/test_request_recipient.py) (the choice, the partner's note).

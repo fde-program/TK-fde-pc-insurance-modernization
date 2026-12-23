@@ -68,7 +68,7 @@ def test_a_customer_request_asks_only_for_what_is_missing(seeded):
     assert draft.kind is Kind.REQUEST and draft.addressed_to == "Policyholder"
     assert draft.text.startswith(f"Dear {claim['holder_name']},")
     assert "water discharge on October 28, 2026" in draft.text
-    assert "we need two more documents or photos" in draft.text
+    assert "we need two documents or photos" in draft.text
 
 
 def test_an_internal_note_names_the_evidence_and_never_the_customer(seeded):
@@ -291,6 +291,15 @@ def test_an_approved_ai_note_gets_the_name_filled_in_on_our_side(client, app):
     assert f"Dear {holder}, we are working on your claim" in page
     assert "Draft, not sent" in page and "[policyholder]" not in page
     assert holder not in " ".join(str(m.content) for m in model.seen[-1])
+
+
+def test_dates_in_a_customer_request_are_spelled_out(client, app):
+    text = GOOD.replace("October 28, 2026", "2026-10-28")
+    app.state.request_agent, _ = agent_with(
+        app, turn(call("get_missing_items"), call("get_claim")), note(text, ["CLAIM"])
+    )
+    page = prepare(client, claim=DESK).text
+    assert "kitchen water damage on October 28, 2026." in page
 
 
 def test_an_internal_note_never_gets_the_name(client, app):

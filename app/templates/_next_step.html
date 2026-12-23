@@ -62,12 +62,40 @@
     {% elif run_result.ended == 'nothing_to_prepare' %}<p>{{ missing.headline }} There is nothing to draft.</p>{% endif %}
     <div class="{{ 'next-step__result' if run_result.draft else '' }}">
       {% if run_result.draft %}
-      <div class="draft" data-draft="{{ run_result.draft.kind.value }}" data-by-ai="{{ 'yes' if run_result.draft.by_ai else 'no' }}">
-        <h3><label for="draft-text">{{ 'Request' if run_result.draft.kind == 'request' else 'Internal note' }}</label> <span class="assistant-tag">Draft, not sent</span></h3>
-        <p><strong>For:</strong> {{ run_result.draft.addressed_to }}{% if run_result.draft.kind == 'request' %}. No contact details on file{% endif %}</p>
-        <textarea id="draft-text" rows="{{ 13 if run_result.draft.kind == 'request' and not run_result.draft.by_ai else 8 }}" autocomplete="off">{{ run_result.draft.text }}</textarea>
-        <p class="run-meta">{{ 'Written by AI and checked by fixed rules. Read it before you use it' if run_result.draft.by_ai else 'Standard wording' }}. Based on {% for id in run_result.draft.sources %}{{ record(id) }}{% if not loop.last %}, {% endif %}{% endfor %}. Leaving this page loses the draft.</p>
-      </div>
+      {% set draft = run_result.draft %}
+      <form class="draft" action="/claims/{{ claim.claim_number }}/requests" method="post" data-draft="{{ draft.kind.value }}" data-by-ai="{{ 'yes' if draft.by_ai else 'no' }}" data-approve-form data-progressive-form>
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="run_number" value="{{ run_number }}">
+        <input type="hidden" name="draft_id" value="{{ draft_id }}">
+        <h3>{{ 'Request' if draft.kind == 'request' else 'Internal note' }} <span class="assistant-tag">Draft, not sent</span></h3>
+        {% if draft.first_asked_on %}<p class="constraint-note constraint-note--warning" data-reminder><strong>This is a reminder.</strong> It was first asked for on {{ draft.first_asked_on }}. The app doesn't know whether that request was sent, so check first.</p>{% endif %}
+        {% if draft.kind == 'request' %}
+        <fieldset class="draft__who">
+          <legend>Who is this request for?</legend>
+          <label><input type="radio" name="recipient" value="policyholder" required> Policyholder{% if draft.partner_text %} (suggested){% endif %}</label>
+          {% if draft.partner_text %}<label><input type="radio" name="recipient" value="partner" required> The partner who reported it</label>{% endif %}
+          <small>No contact details on file.</small>
+        </fieldset>
+        {% else %}<p><strong>For:</strong> {{ draft.addressed_to }}</p>{% endif %}
+        <div class="draft__text" data-text-for="policyholder">
+          <label for="draft-text">{{ 'Request to the policyholder' if draft.kind == 'request' else 'Note to our reviewer' }}</label>
+          <textarea id="draft-text" name="text" rows="{{ 13 if draft.kind == 'request' and not draft.by_ai else 8 }}" maxlength="4000" autocomplete="off">{{ draft.text }}</textarea>
+          <p class="run-meta">{{ 'Written by AI and checked by fixed rules. Read it before you use it' if draft.by_ai else 'Standard wording' }}. Based on {% for id in draft.sources %}{{ record(id) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+        </div>
+        {% if draft.partner_text %}
+        <div class="draft__text" data-text-for="partner">
+          <label for="partner-text">Request to the partner</label>
+          <textarea id="partner-text" rows="14" readonly>{{ draft.partner_text }}</textarea>
+          <p class="run-meta">Standard wording, used only if you choose the partner. It can't be edited, so it never carries the policyholder's details.</p>
+        </div>
+        {% endif %}
+        <div class="draft__actions">
+          {% if 'approve_request' in permissions %}<button type="submit" class="button button--primary">Approve</button>{% endif %}
+          <button type="button" class="button button--secondary" data-edit-draft hidden>Edit</button>
+          <a class="button button--quiet" href="/claims/{{ claim.claim_number }}">Discard</a>
+        </div>
+        <p class="run-meta">Approving saves the text on this claim. It sends nothing and doesn't change the status. Leaving this page loses the draft.</p>
+      </form>
       {% endif %}
       <div>
         <h3>What it looked at</h3>
@@ -75,6 +103,22 @@
         <p class="run-meta">Run <code>{{ run_number }}</code>. The app recorded this list as each lookup ran.</p>
       </div>
     </div>
+  </div>
+  {% endif %}
+  {% if asked_for %}
+  <div class="next-step__asked" id="already-asked">
+    <h2>Already asked for</h2>
+    <ul>
+      {% for item in asked_for %}
+      <li data-asked-for>
+        <p><strong>{{ item.what }}</strong>, on {{ item.approved_at[:10] }}. For: {{ item.recipient }}.</p>
+        <p>Approved by {{ item.approved_by }}. Not sent: copy it into your usual channel.</p>
+        <p data-since>{% if item.since %}Evidence added since: {% for id, status in item.since %}{{ record(id) }} ({{ status }}){% if not loop.last %}, {% endif %}{% endfor %}. Check whether it is what we asked for.{% else %}Nothing has arrived since.{% endif %}</p>
+        <details><summary>Show the approved text</summary><pre>{{ item.text }}</pre><button type="button" class="button button--secondary" data-copy-previous hidden>Copy</button></details>
+        <p class="run-meta">Prepared in run <code>{{ item.run_number }}</code>, listed under Earlier runs.</p>
+      </li>
+      {% endfor %}
+    </ul>
   </div>
   {% endif %}
   {% set earlier = assistant_runs|rejectattr('run_number', 'equalto', run_number)|list %}

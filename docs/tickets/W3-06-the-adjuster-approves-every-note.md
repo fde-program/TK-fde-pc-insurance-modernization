@@ -26,16 +26,16 @@ We would look at it again when customer contact details are on file, the drafts 
 
 ## Acceptance criteria
 
-- [ ] Only an adjuster can approve. Other roles are refused by the server, not only by a hidden button.
-- [ ] The app stores exactly the text the adjuster approved, who approved it and when, and adds it to the claim's timeline and audit log.
-- [ ] The audit log records that it happened, never the text of the request.
-- [ ] Approving a request doesn't change the claim's status. Moving it to "Evidence required" stays a separate step by the adjuster.
-- [ ] If the claim changed after the draft was made, the adjuster must prepare it again before approving.
-- [ ] Clicking twice saves one request, not two.
-- [ ] The assistant can't approve or send, and a test proves it.
+- [x] Only an adjuster can approve. Other roles are refused by the server, not only by a hidden button.
+- [x] The app stores exactly the text the adjuster approved, who approved it and when, and adds it to the claim's timeline and audit log.
+- [x] The audit log records that it happened, never the text of the request.
+- [x] Approving a request doesn't change the claim's status. Moving it to "Evidence required" stays a separate step by the adjuster.
+- [x] If the claim changed after the draft was made, the adjuster must prepare it again before approving.
+- [x] Clicking twice saves one request, not two.
+- [x] The assistant can't approve or send, and a test proves it.
 
 ## How to check
 
 As Eli Brooks, approve a draft on `JVM-CL-260016`. Check the timeline and that the status is still "Submitted". Then try the same as Maya Chen: it is refused.
 
-Tests (planned): `tests/test_request_approval.py`; [test_security.py](../../tests/test_security.py), extended.
+Tests: [test_request_approval.py](../../tests/test_request_approval.py). The role checks are there too, because `test_security.py` is pinned by checksum in the payments handoff.

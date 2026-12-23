@@ -183,7 +183,10 @@ class Repositories:
         return [dict(row) for row in rows]
 
     def list_assistant_runs(self, claim_number: str, *, limit: int = 10) -> list[dict[str, Any]]:
-        """The latest assistant runs on this claim, newest first, each with its lookups."""
+        """The latest runs on this claim, newest first, each with its lookups.
+
+        The run behind an approved request is always included, however old it is.
+        """
 
         with connect(self.database_path) as connection:
             rows = connection.execute(
@@ -192,7 +195,15 @@ class Repositories:
                 FROM assistant_runs r
                 JOIN claims c ON c.id = r.claim_id
                 JOIN actors a ON a.id = r.actor_id
-                WHERE c.claim_number = ? ORDER BY r.id DESC LIMIT ?
+                WHERE c.claim_number = ? AND (
+                    r.id IN (
+                        SELECT id FROM assistant_runs WHERE claim_id = c.id ORDER BY id DESC LIMIT ?
+                    )
+                    OR r.run_number IN (
+                        SELECT run_number FROM claim_requests WHERE claim_id = c.id
+                    )
+                )
+                ORDER BY r.id DESC
                 """,
                 (claim_number, limit),
             ).fetchall()

@@ -57,3 +57,38 @@ document.addEventListener("submit", async (event) => {
     form.submit();
   }
 });
+
+// Draft request (W3-04, W3-06): Approve stays off until the adjuster chooses who it is for, and
+// only the text for that reader is shown. The server checks the choice again. Without this script
+// both texts are shown and the browser asks for a choice.
+for (const form of document.querySelectorAll("[data-approve-form]")) {
+  const approve = form.querySelector("button[type='submit']");
+  const edit = form.querySelector("[data-edit-draft]");
+  const choices = [...form.querySelectorAll("input[name='recipient']")];
+  const showChoice = () => {
+    const chosen = choices.find((choice) => choice.checked)?.value;
+    if (choices.length && approve) approve.disabled = !chosen;
+    for (const text of form.querySelectorAll("[data-text-for]")) {
+      text.hidden = text.dataset.textFor !== (chosen || "policyholder");
+    }
+    if (edit) edit.hidden = chosen === "partner";
+  };
+  for (const choice of choices) choice.addEventListener("change", showChoice);
+  edit?.addEventListener("click", () => form.querySelector("#draft-text").focus());
+  showChoice();
+  // Going back in the browser can restore an earlier choice after the page has loaded.
+  window.addEventListener("pageshow", showChoice);
+}
+
+for (const button of document.querySelectorAll("[data-copy-previous]")) {
+  if (!navigator.clipboard) continue;
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(button.previousElementSibling.textContent);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Select the text and copy it";
+    }
+  });
+}

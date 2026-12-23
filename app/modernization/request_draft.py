@@ -12,7 +12,7 @@ The policyholder's name is filled in here, after the AI is done. Nothing is save
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
@@ -35,6 +35,13 @@ from app.modernization.missing_items import (
     find_missing,
 )
 from app.modernization.request_agent import STANDARD, Ended, NextStepNote, RunResult
+from app.modernization.request_memory import (
+    PARTNER,
+    RECIPIENTS,
+    first_asked,
+    request_id,
+    usual_recipient,
+)
 
 MAX_NOTE_CHARS = 1500
 
@@ -53,6 +60,10 @@ class Draft:
     text: str = field(repr=False)
     sources: tuple[str, ...]
     by_ai: bool = False
+    first_asked_on: str = ""
+    """Set when this is a reminder: the day the first request was approved."""
+    partner_text: str = field(default="", repr=False)
+    """On a partner claim, the fixed note used if the adjuster chooses the partner."""
 
 
 def kind_of(item: Item) -> Kind:
@@ -60,7 +71,7 @@ def kind_of(item: Item) -> Kind:
 
 
 def _addressed_to(item: Item) -> str:
-    return "Policyholder" if item.who is Who.CUSTOMER else item.who.value
+    return RECIPIENTS[usual_recipient(item)]
 
 
 # --- Standard drafts --------------------------------------------------------------------------
@@ -84,16 +95,54 @@ def _held_categories(claim: Mapping[str, Any]) -> set[str]:
 
 
 def _long_date(iso: str) -> str:
-    day = date.fromisoformat(iso)
+    day = date.fromisoformat(iso[:10])
     return f"{day:%B} {day.day}, {day.year}"
 
 
-def standard_draft(claim: Mapping[str, Any], missing: MissingItems) -> Draft:
+def _needed(missing: MissingItems) -> str:
+    count = still_needed(missing)
+    more = " more" if missing.verified else ""
+    things = "document or photo" if count == 1 else "documents or photos"
+    return f"{_COUNTS.get(count, count)}{more} {things} showing what happened or what was damaged"
+
+
+def partner_note(
+    claim: Mapping[str, Any], missing: MissingItems, earlier: Mapping[str, Any] | None = None
+) -> str:
+    """The note to a partner: the claim number and what we need, and nothing about the customer."""
+
+    lines = [f"About claim {claim['claim_number']}, which came to us through your connection."]
+    if earlier:
+        lines.append(
+            f"This is a reminder. We first asked for this on {_long_date(earlier['approved_at'])}."
+        )
+    if claim_origin(claim).has_other_version:
+        lines.append(
+            "You sent this claim again with different details. Those details are not on our "
+            "record, so please send them to us and tell us which version is right."
+        )
+    lines += [
+        f"We also need {_needed(missing)}, if you have them."
+        if claim_origin(claim).has_other_version
+        else f"We need {_needed(missing)}, if you have them.",
+        "Please put the claim number on anything you send.",
+        "Thank you,\nJuniper Vale Mutual Claims",
+    ]
+    return "\n\n".join(lines)
+
+
+def standard_draft(
+    claim: Mapping[str, Any],
+    missing: MissingItems,
+    requests: Sequence[Mapping[str, Any]] = (),
+) -> Draft:
     item = missing.next_item
     if item is None:
         raise ValueError("Nothing is missing, so there is nothing to draft.")
     number = claim["claim_number"]
     needed = still_needed(missing)
+    earlier = first_asked(claim, requests, item, usual_recipient(item))
+    first_day = _long_date(earlier["approved_at"]) if earlier else ""
     if kind_of(item) is Kind.INTERNAL:
         one = len(missing.waiting) == 1
         lines = [
@@ -107,20 +156,21 @@ def standard_draft(claim: Mapping[str, Any], missing: MissingItems) -> Draft:
                 f"After that, the claim will still need {_COUNTS.get(needed, needed)} more "
                 f"evidence {records}."
             )
+        if earlier:
+            lines.insert(0, f"Reminder: we first asked for this check on {first_day}.")
         text = "\n\n".join(lines)
     else:
         redact = _redactor(claim)
         loss = redact(claim["loss_type"]).strip().lower() or "loss"
         held = _held_categories(claim)
         examples = [text for key, text in _EXAMPLES.items() if key not in held]
-        things = "document or photo" if needed == 1 else "documents or photos"
         lines = [
             f"Dear {claim['holder_name']},",
             f"We are working on claim {number}, for the {loss} on "
-            f"{_long_date(claim['incident_date'])}. To continue, we need "
-            f"{_COUNTS.get(needed, needed)} more {things} showing what happened or what was "
-            "damaged.",
+            f"{_long_date(claim['incident_date'])}. To continue, we need {_needed(missing)}.",
         ]
+        if earlier:
+            lines.insert(1, f"This is a reminder. We first asked for this on {first_day}.")
         if examples:
             lines.append(f"For example: {'; '.join(examples)}.")
         lines += [
@@ -128,7 +178,8 @@ def standard_draft(claim: Mapping[str, Any], missing: MissingItems) -> Draft:
             "Thank you,\nJuniper Vale Mutual Claims",
         ]
         text = "\n\n".join(lines)
-    return Draft(kind_of(item), item.code, _addressed_to(item), text, item.sources)
+    sources = (*item.sources, request_id(earlier)) if earlier else item.sources
+    return Draft(kind_of(item), item.code, _addressed_to(item), text, sources)
 
 
 # --- Checks on the AI's words -----------------------------------------------------------------
@@ -204,6 +255,12 @@ _YOU_REPORTED_RE = re.compile(
     r"|\b(?:thank you|thanks) for (?:\w+ )?(?:reporting|telling|letting|calling|notifying|"
     r"contacting|informing|submitting|filing|making)\b"
     r"|\b(?:thank you|thanks) for your (?:\w+ ){0,3}(?:claim|call|report|notice|message)\b",
+    re.I,
+)
+_ASKED_BEFORE_RE = re.compile(
+    r"\bremind\w*\b|\bfollow(?:ing)?[- ]?up\b"
+    r"|\bwe(?:'ve| have)?\s+(?:\w+\s+){0,2}(?:asked|requested|wrote|written|contacted)\b"
+    r"|\b(?:earlier|previous|prior|last|first|second) (?:request|letter|message|note)\b",
     re.I,
 )
 _CONTACT_RE = re.compile(r"https?://|\bwww\.|@", re.I)
@@ -300,6 +357,7 @@ def problem_with(
     missing: MissingItems,
     origin: Origin,
     read: Mapping[str, str],
+    requests: Sequence[Mapping[str, Any]] = (),
 ) -> str:
     """The first rule the note breaks, as a key of ``request_agent.REASONS``, or ""."""
 
@@ -333,6 +391,15 @@ def problem_with(
         return "draft_policy_term"
     if origin.from_partner and _YOU_REPORTED_RE.search(text):
         return "draft_you_told_us"
+    earlier = first_asked(claim, requests, item, usual_recipient(item))
+    if earlier is None and _ASKED_BEFORE_RE.search(text):
+        return "draft_false_reminder"
+    if earlier is not None:
+        first_day = date.fromisoformat(earlier["approved_at"][:10])
+        if (first_day.year, first_day.month, first_day.day) not in _dates(
+            text
+        ) or not _ASKED_BEFORE_RE.search(text):
+            return "draft_not_a_reminder"
     if kind_of(item) is Kind.INTERNAL:
         if _TO_CUSTOMER_RE.search(text):
             return "draft_wrong_reader"
@@ -363,8 +430,10 @@ def _redactor(claim: Mapping[str, Any]) -> Redactor:
     )
 
 
-def with_draft(result: RunResult, claim: Mapping[str, Any]) -> RunResult:
-    """Add the draft the adjuster will see. ``claim`` is read again after the run.
+def with_draft(
+    result: RunResult, claim: Mapping[str, Any], requests: Sequence[Mapping[str, Any]] = ()
+) -> RunResult:
+    """Add the draft the adjuster will see. ``claim`` and ``requests`` are read after the run.
 
     The AI's note is used only when every check passes. A run that failed, or a claim with
     nothing missing, never gets a draft.
@@ -376,11 +445,21 @@ def with_draft(result: RunResult, claim: Mapping[str, Any]) -> RunResult:
     item = missing.next_item
     if item is None:  # decided or completed by someone else while the assistant was reading
         return replace(result, note=None, reason="", ended=Ended.NOTHING_TO_PREPARE)
+    kind = kind_of(item)
+    origin = claim_origin(claim)
+    extras: dict[str, str] = {}
+    if earlier := first_asked(claim, requests, item, usual_recipient(item)):
+        extras["first_asked_on"] = earlier["approved_at"][:10]
+    if kind is Kind.REQUEST and origin.from_partner:
+        extras["partner_text"] = partner_note(
+            claim, missing, first_asked(claim, requests, item, PARTNER)
+        )
+    standard = replace(standard_draft(claim, missing, requests), **extras)
     if result.note is None:
-        return replace(result, draft=standard_draft(claim, missing))
+        return replace(result, draft=standard)
     note = result.note
     problem = problem_with(
-        note, claim=claim, missing=missing, origin=claim_origin(claim), read=result.read
+        note, claim=claim, missing=missing, origin=origin, read=result.read, requests=requests
     )
     if problem:
         return replace(
@@ -389,17 +468,21 @@ def with_draft(result: RunResult, claim: Mapping[str, Any]) -> RunResult:
             engine=STANDARD,
             reason=problem,
             note=None,
-            draft=standard_draft(claim, missing),
+            draft=standard,
         )
-    kind = kind_of(item)
     # Our reviewer doesn't need the name, so an internal note never carries it.
     name = claim["holder_name"] if kind is Kind.REQUEST else "the policyholder"
+    # The date was checked above; a customer just shouldn't have to read 2026-10-28.
+    text = note.note.strip()
+    if kind is Kind.REQUEST:
+        text = _ISO_DATE_RE.sub(lambda match: _long_date(match.group()), text)
     draft = Draft(
         kind,
         item.code,
         _addressed_to(item),
-        note.note.strip().replace(REDACTED_NAME, name),
+        text.replace(REDACTED_NAME, name),
         tuple(dict.fromkeys(note.sources)),
         by_ai=True,
+        **extras,
     )
     return replace(result, note=None, draft=draft)

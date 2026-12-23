@@ -16,16 +16,16 @@ An **Already asked for** list on the claim: what, when, who approved it, and whe
 
 ## Acceptance criteria
 
-- [ ] Memory is kept per claim. Nothing from one claim ever appears on another, and a test proves it.
-- [ ] Only requests an adjuster approved are remembered. Discarded drafts and the AI's own notes are not.
-- [ ] What's missing is worked out again from the claim every time. Memory never overrides the current record.
-- [ ] A repeat request is offered as a reminder, and it says when we first asked.
-- [ ] "Asked for" is never shown as "received".
-- [ ] Memory survives restarting the app.
-- [ ] Earlier requests are cleaned of names and contact details before the AI sees them.
+- [x] Memory is kept per claim. Nothing from one claim ever appears on another, and a test proves it.
+- [x] Only requests an adjuster approved are remembered. Discarded drafts and the AI's own notes are not.
+- [x] What's missing is worked out again from the claim every time. Memory never overrides the current record.
+- [x] A repeat request is offered as a reminder, and it says when we first asked.
+- [x] "Asked for" is never shown as "received".
+- [x] Memory survives restarting the app.
+- [x] Earlier requests are cleaned of names and contact details before the AI sees them.
 
 ## How to check
 
 On `JVM-CL-260016`, approve a request, restart the app and prepare another. The page shows the first request, and the new draft is a reminder.
 
-Tests (planned): `tests/test_request_memory.py`.
+Tests: [test_request_memory.py](../../tests/test_request_memory.py). The app doesn't know whether an approved request was really sent, so a reminder tells the adjuster to check first.

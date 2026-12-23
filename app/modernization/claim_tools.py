@@ -24,6 +24,7 @@ from app.modernization import model_log
 from app.modernization.claim_context import Redactor, build_claim_packet
 from app.modernization.missing_items import claim_origin, find_missing
 from app.modernization.policy_search import PolicySearch
+from app.modernization.request_memory import first_asked, request_id, usual_recipient
 from app.repositories import Repositories
 
 
@@ -256,10 +257,12 @@ class ClaimLookups:
         )
 
     def _missing(self) -> LookupReply:
-        found = find_missing(self._load())
+        claim = self._load()
+        found = find_missing(claim)
         if found.next_item is None:
             return LookupReply(LookupStatus.NOTHING_FOUND, (), found.headline)
         items = (found.next_item, *found.later)
+        earlier = first_asked(claim, self._earlier_requests(), items[0], usual_recipient(items[0]))
 
         def view(item) -> dict:
             return {
@@ -272,23 +275,34 @@ class ClaimLookups:
         return LookupReply(
             LookupStatus.FOUND,
             tuple(dict.fromkeys(source for item in items for source in item.sources)),
-            {"next": view(items[0]), "after_that": [view(item) for item in items[1:]]},
+            {
+                "next": {
+                    **view(items[0]),
+                    "first_asked_on": earlier["approved_at"][:10] if earlier else None,
+                    "first_asked_in": request_id(earlier) if earlier else None,
+                },
+                "after_that": [view(item) for item in items[1:]],
+            },
         )
 
-    def _requests(self) -> LookupReply:
-        redact = _redactor(self._load())
+    def _earlier_requests(self) -> list[dict]:
         rows = self._read_requests(self._number)
         if rows is None:
             raise LookupError("Earlier requests came back empty.")
+        return rows
+
+    def _requests(self) -> LookupReply:
+        redact = _redactor(self._load())
+        rows = self._earlier_requests()
         if not rows:
             nothing = LOOKUPS[GET_EARLIER_REQUESTS].nothing
             return LookupReply(LookupStatus.NOTHING_FOUND, (), nothing)
         return LookupReply(
             LookupStatus.FOUND,
-            tuple(f"REQUEST-{row['id']}" for row in rows),
+            tuple(request_id(row) for row in rows),
             [
                 {
-                    "id": f"REQUEST-{row['id']}",
+                    "id": request_id(row),
                     "kind": row["kind"],
                     "item": row["item"],
                     "asked_of": row["recipient"],

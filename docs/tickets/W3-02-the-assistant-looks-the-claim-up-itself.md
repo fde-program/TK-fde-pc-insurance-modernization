@@ -24,7 +24,7 @@ A **What it looked at** list with the result: each lookup, the records it read (
 - [x] The list shown is the lookups that really ran, recorded by the app, not the AI's own account of them.
 - [x] Every run is saved with a run number: who ran it, on which claim, when, each lookup in order, the record numbers it returned, whether it worked, how long it took, and how the run ended. It is saved even if the run fails or the draft is discarded.
 - [x] The saved run never holds claim text, search words, the draft or names.
-- [ ] An approved request keeps its run number, so it can be traced back to what the assistant looked at.
+- [x] An approved request keeps its run number, so it can be traced back to what the assistant looked at.
 - [x] Only an adjuster can start a run. Other roles are refused by the server.
 - [x] Without the AI, the page still shows what's missing and offers a standard draft, and says plainly that the AI was not used (as in W1-03).
 
@@ -32,4 +32,4 @@ A **What it looked at** list with the result: each lookup, the records it read (
 
 On `JVM-CL-260015`, click **Prepare the next step** and compare the steps with the claim page. Then set `LOSS_DESK_ASSISTANT=local` and repeat.
 
-Tests: [test_request_agent.py](../../tests/test_request_agent.py), with a fake model. Decision record: [ADR 0009](../adr/0009-missing-item-assistant.md). The standard draft: [test_request_draft.py](../../tests/test_request_draft.py). Still to come: the run number on an approved request (W3-06).
+Tests: [test_request_agent.py](../../tests/test_request_agent.py), with a fake model. Decision record: [ADR 0009](../adr/0009-missing-item-assistant.md). The standard draft: [test_request_draft.py](../../tests/test_request_draft.py). The run number on an approved request: [test_request_approval.py](../../tests/test_request_approval.py).

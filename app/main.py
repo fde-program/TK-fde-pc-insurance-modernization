@@ -28,6 +28,7 @@ from app.seed import seed_database
 from app.services.assistant_runs import AssistantRunService
 from app.services.claims import ClaimService
 from app.services.evidence import EvidenceService
+from app.services.requests import RequestService
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -95,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ledger=app.state.claim_assistant.ledger,
     )
     app.state.assistant_runs = AssistantRunService(repositories)
+    app.state.request_service = RequestService(repositories, secret=active_settings.session_secret)
     app.state.tool_specs = TOOL_SPECS
     app.state.allowed_transitions = ALLOWED_TRANSITIONS
 

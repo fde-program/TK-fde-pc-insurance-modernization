@@ -81,7 +81,7 @@ with an empty list. Do not explain, and do not decide whether anything is covere
 # Bump NEXT_STEP_PROMPT_VERSION on any change to these texts, to the lookup descriptions in
 # claim_tools.LOOKUPS or to request_agent.NextStepNote.
 
-NEXT_STEP_PROMPT_VERSION = "next-step/v4"
+NEXT_STEP_PROMPT_VERSION = "next-step/v5"
 
 NEXT_STEP_SYSTEM_PROMPT = """\
 You help a Juniper Vale Mutual claims adjuster prepare one short note about the next item missing
@@ -105,6 +105,9 @@ The note. When you have what you need, call NextStepNote once.
 - If our own staff act, write a short internal note to them. Name each evidence record by its
   number, say "the customer", and never address the customer.
 - Never ask for something already on the claim.
+- If first_asked_on has a date, write a reminder: say "We first asked for this on" and that date,
+  and list first_asked_in in sources. If it is null, this is the first time: don't mention any
+  earlier request, not even to say there was none.
 - Don't mention coverage, limits, payment, approval or denial at all, and never hint at them.
 - Give no amount, date, deadline or policy condition unless a record you list in sources says it.
   Don't set a deadline of your own.

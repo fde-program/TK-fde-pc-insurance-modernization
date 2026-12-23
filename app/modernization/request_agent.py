@@ -115,6 +115,8 @@ REASONS: dict[str, str] = {
     "draft_wrong_reader": "it was written to the wrong reader",
     "draft_other_item": "it wasn't only about the next missing item",
     "draft_already_held": "it asked for something already on the claim",
+    "draft_not_a_reminder": "it didn't say when we first asked for this",
+    "draft_false_reminder": "it said we asked before, and we have no record of that",
 }
 
 

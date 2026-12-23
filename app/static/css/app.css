@@ -534,6 +534,20 @@ details summary { cursor: pointer; font-weight: 700; }
 .next-step__result .run-steps { grid-template-columns: 1fr; margin-top: var(--space-sm); }
 .draft { display: grid; align-content: start; gap: var(--space-sm); min-width: 0; }
 .draft textarea { width: 100%; }
+.draft textarea[readonly] { background: var(--color-paper-2); }
+.draft__who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-lg); margin: 0; padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper); }
+.draft__who legend { padding: 0 var(--space-xs); font-weight: 600; }
+.draft__who label { display: flex; align-items: center; gap: var(--space-xs); min-height: 2.5rem; }
+.draft__who input { width: auto; min-height: 0; margin: 0; }
+.draft__who small { flex-basis: 100%; color: var(--color-ink-2); }
+.draft__text { display: grid; gap: var(--space-xs); }
+.draft__text[hidden] { display: none; }
+.draft__actions .button[hidden], .next-step__asked .button[hidden] { display: none; }
+.draft__actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.next-step__asked { grid-column: 1 / -1; min-width: 0; padding-top: var(--space-lg); border-top: 1px solid var(--color-rule); }
+.next-step__asked ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: var(--space-lg); margin: 0; padding: 0; list-style: none; }
+.next-step__asked li { display: grid; align-content: start; gap: var(--space-xs); min-width: 0; }
+.next-step__asked pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-sm) 0; padding: var(--space-md); border-radius: var(--radius-control); background: var(--color-paper); font-family: inherit; }
 .next-step__runs ul { display: grid; gap: var(--space-sm); margin: var(--space-md) 0 0; padding: 0; list-style: none; }
 .run-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: var(--space-sm) var(--space-lg); margin: 0; padding-left: var(--space-lg); }
 .run-steps span { display: block; color: var(--color-ink-2); overflow-wrap: anywhere; }

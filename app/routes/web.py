@@ -22,6 +22,7 @@ from app.modernization.missing_items import claim_origin, find_missing
 from app.modernization.policy_search import PolicySearchResult
 from app.modernization.request_agent import REASONS
 from app.modernization.request_draft import with_draft
+from app.modernization.request_memory import already_asked
 from app.routes.context import page_context
 
 router = APIRouter()
@@ -240,18 +241,59 @@ def prepare_next_step(request: Request, claim_number: str, csrf: str = Form(...)
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found.")
     needs_note = find_missing(claim).next_item is not None
+    repositories = request.app.state.repositories
+    draft_id = ""
 
     def work(number: str):
+        nonlocal draft_id
         result = request.app.state.request_agent.run(
             claim_number, actor_id=actor.id, needs_note=needs_note, run_id=number
         )
         # Read again: someone may have changed the claim while the assistant was reading.
-        return with_draft(result, request.app.state.repositories.get_claim(claim_number))
+        latest = repositories.get_claim(claim_number)
+        requests = repositories.list_claim_requests(claim_number)
+        draft_id = request.app.state.request_service.draft_token(
+            actor=actor, run_number=number, claim=latest, requests=requests
+        )
+        return with_draft(result, latest, requests)
 
     run_number, result = request.app.state.assistant_runs.record(
         actor=actor, claim_number=claim_number, work=work
     )
-    return _render_claim(request, claim_number, run_number=run_number, run_result=result)
+    return _render_claim(
+        request, claim_number, run_number=run_number, run_result=result, draft_id=draft_id
+    )
+
+
+@router.post("/claims/{claim_number}/requests")
+def approve_request(
+    request: Request,
+    claim_number: str,
+    csrf: str = Form(...),
+    run_number: str = Form(...),
+    draft_id: str = Form(...),
+    recipient: str = Form(""),
+    text: str = Form(""),
+):
+    """The adjuster approves a note. It is saved, never sent, and the status doesn't change."""
+
+    actor = require_permission(request, Permission.APPROVE_REQUEST)
+    verify_csrf(request.app.state.settings.session_secret, actor.id, csrf)
+    try:
+        saved = request.app.state.request_service.approve(
+            actor=actor,
+            claim_number=claim_number,
+            run_number=run_number,
+            draft_id=draft_id,
+            recipient=recipient,
+            text=text,
+        )
+    except DomainError as exc:
+        return redirect(f"/claims/{claim_number}", error=str(exc))
+    notice = "Approved. Not sent: copy it into your usual channel."
+    if not saved:
+        notice = "This draft was already approved, so it was saved once. Not sent."
+    return redirect(f"/claims/{claim_number}", notice=notice)
 
 
 def _loss_date(claim) -> date | None:
@@ -279,6 +321,7 @@ def _render_claim(request: Request, claim_number: str, **extra):
     claim = request.app.state.repositories.get_claim(claim_number)
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found.")
+    requests = request.app.state.repositories.list_claim_requests(claim_number)
     policy_result = extra.get("policy_result") or _search_policy(request, claim)
     current = ClaimStatus(claim["status"])
     transitions = [item.value for item in request.app.state.allowed_transitions[current]]
@@ -299,6 +342,8 @@ def _render_claim(request: Request, claim_number: str, **extra):
             origin=claim_origin(claim),
             run_result=extra.get("run_result"),
             run_number=extra.get("run_number", ""),
+            draft_id=extra.get("draft_id", ""),
+            asked_for=already_asked(claim, requests),
             assistant_runs=request.app.state.repositories.list_assistant_runs(claim_number),
             lookups=LOOKUPS,
             run_reasons=REASONS,

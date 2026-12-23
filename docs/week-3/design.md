@@ -80,6 +80,7 @@ New code, following the existing layers:
 | `app/modernization/claim_tools.py` | The five read-only lookups | W3-02 |
 | `app/modernization/request_agent.py` | The loop, its limits and its record of steps | W3-02, W3-08 |
 | `app/modernization/request_draft.py` | Standard drafts and the checks | W3-03 |
+| `app/modernization/request_memory.py` | What was already asked for, and when | W3-07 |
 | `app/services/assistant_runs.py` | Saves each run and its lookups. Called by the route, never by the assistant | W3-02 |
 | `app/services/requests.py` | Saves an approved request. The assistant has no reference to it | W3-06, W3-07 |
 | `app/templates/_next_step.html` | The panel on the claim page | W3-01, W3-10 |
@@ -199,7 +200,8 @@ Code picks the kind of note and who it is for. The AI writes only the text and l
 - says "you told us" on a partner claim, or thanks the customer for reporting it;
 - sets a deadline, or gives a link, email address or phone number;
 - is written to the wrong reader, or uses our internal wording in a customer request;
-- asks for a kind of evidence we already hold.
+- asks for a kind of evidence we already hold;
+- says we asked before when we didn't, or leaves out the first date when we did.
 
 These checks catch known patterns, not every bad sentence. That is why an adjuster reads every draft.
 
@@ -224,13 +226,13 @@ On approval, in one transaction, the server checks that:
 
 1. the person is an adjuster (new permission `approve_request`);
 2. the claim isn't decided;
-3. the claim hasn't changed since the draft was prepared, using a fingerprint of its status and evidence;
+3. the claim hasn't changed since the draft was prepared, using a signed fingerprint of the run, the person, the claim's status and evidence, and its earlier requests;
 4. the adjuster confirmed who the request is for;
 5. this draft wasn't already approved, so a double click saves one.
 
 It then saves the request and adds a timeline entry and an audit entry. Neither entry contains the text. The claim's status doesn't change.
 
-Next time, what's missing is worked out fresh. If the same item was already asked for, the draft becomes a reminder with the first date. Memory never marks an item as received.
+Next time, what's missing is worked out fresh. If the same item was already asked of the same reader, the draft becomes a reminder with the first date. The app doesn't know whether it was sent, so the page tells the adjuster to check first. Memory never marks an item as received.
 
 **New tables** (existing tables don't change, so no migration is needed):
 
