@@ -1,6 +1,6 @@
 # Week 3 · Missing-item assistant: design
 
-**Status:** Tickets approved 12/23, being built. Decision record: [ADR 0009](../adr/0009-missing-item-assistant.md) · **Date:** 12/23/2026 · **Tickets:** [W3-01 to W3-10](../tickets/README.md)
+**Status:** Built, tickets approved 12/23. Decision record: [ADR 0009](../adr/0009-missing-item-assistant.md) · **Date:** 12/23/2026 · **Tickets:** [W3-01 to W3-10](../tickets/README.md)
 
 ## Summary
 
@@ -199,6 +199,8 @@ Code picks the kind of note and who it is for. The AI writes only the text and l
 - contains a system account name or an `AS400` reference;
 - says "you told us" on a partner claim, or thanks the customer for reporting it;
 - sets a deadline, or gives a link, email address or phone number;
+- makes up a way to send things, mentions bank or identity details, or doesn't say how many items we need;
+- tells a customer we hold something, when evidence on the claim was rejected;
 - is written to the wrong reader, or uses our internal wording in a customer request;
 - asks for a kind of evidence we already hold;
 - says we asked before when we didn't, or leaves out the first date when we did.
@@ -232,7 +234,7 @@ On approval, in one transaction, the server checks that:
 
 It then saves the request and adds a timeline entry and an audit entry. Neither entry contains the text. The claim's status doesn't change.
 
-Next time, what's missing is worked out fresh. If the same item was already asked of the same reader, the draft becomes a reminder with the first date. The app doesn't know whether it was sent, so the page tells the adjuster to check first. Memory never marks an item as received.
+Next time, what's missing is worked out fresh. If the same item was already asked of the same reader, the draft becomes a reminder with the first date. The app doesn't know whether it was sent, so the page tells the adjuster to check first. Memory never marks an item as received. The AI is told what was asked for, of whom and when, but never the wording, because an adjuster may have typed in someone else's name.
 
 **New tables** (existing tables don't change, so no migration is needed):
 

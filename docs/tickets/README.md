@@ -21,7 +21,7 @@ The first version is due Thursday 12/24 at noon, with a walk-through with Dana o
 | [W3-07 · Remember what we already asked for](W3-07-remember-what-we-already-asked-for.md) | Adjusters, policyholders | M | Built, ready to try | 7 of 7 |
 | [W3-08 · When a lookup fails or the AI goes off track](W3-08-when-a-lookup-fails-or-the-ai-goes-off-track.md) | Adjusters, AI platform | M | Built, ready to try | 5 of 5 |
 | [W3-09 · Prove the drafts are right, and keep names out](W3-09-prove-the-drafts-are-right.md) | Dana, compliance | M | Built, ready to try | 7 of 7 |
-| [W3-10 · Week 3 demo and read-out](W3-10-week-3-demo-and-read-out.md) | Dana, Luis, program reviewers | S | Approved | 0 of 5 |
+| [W3-10 · Week 3 demo and read-out](W3-10-week-3-demo-and-read-out.md) | Dana, Luis, program reviewers | S | Ready, except the pull request | 4 of 5 |
 
 ## Week 2 · Find the right policy wording, then prove it
 

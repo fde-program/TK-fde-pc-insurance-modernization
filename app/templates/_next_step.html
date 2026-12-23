@@ -38,7 +38,7 @@
     {% if missing.next_item and 'prepare_request' in permissions %}
     <form class="next-step__prepare" action="/claims/{{ claim.claim_number }}/next-step#next-step" method="post" data-progressive-form>
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      <button type="submit" class="button button--primary">Prepare the next step</button>
+      <button type="submit" class="button button--{{ 'secondary' if run_result else 'primary' }}">{{ 'Prepare it again' if run_result else 'Prepare the next step' }}</button>
       <small>The assistant reads this claim. It changes nothing and sends nothing.</small>
     </form>
     {% endif %}
@@ -79,7 +79,7 @@
         {% else %}<p><strong>For:</strong> {{ draft.addressed_to }}</p>{% endif %}
         <div class="draft__text" data-text-for="policyholder">
           <label for="draft-text">{{ 'Request to the policyholder' if draft.kind == 'request' else 'Note to our reviewer' }}</label>
-          <textarea id="draft-text" name="text" rows="{{ 13 if draft.kind == 'request' and not draft.by_ai else 8 }}" maxlength="4000" autocomplete="off">{{ draft.text }}</textarea>
+          <textarea id="draft-text" name="text" rows="{{ 13 if draft.kind == 'request' and not draft.by_ai else 7 }}" maxlength="4000" autocomplete="off">{{ draft.text }}</textarea>
           <p class="run-meta">{{ 'Written by AI and checked by fixed rules. Read it before you use it' if draft.by_ai else 'Standard wording' }}. Based on {% for id in draft.sources %}{{ record(id) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
         </div>
         {% if draft.partner_text %}

@@ -87,11 +87,14 @@ uv run python -m scripts.eval_policy_search --mode titan --rerank  # adds re-ran
 
 ## Missing-item assistant
 
+On a claim page, **What's missing** shows the next item, and **Prepare the next step** drafts a note about it for an adjuster to edit and approve. Nothing is sent. Start with the [spec](docs/week-3/spec.md) and the [demo script](docs/week-3/demo.md).
+
 To check the assistant's drafts on our test claims, run the report (W3-09). It counts what it failed to ask for, what it asked for needlessly and drafts that broke a rule, and searches everything sent to the AI for names, addresses and old references. The full report, with every draft side by side, is `.local/next-step-eval.html`:
 
 ```bash
 uv run python -m scripts.eval_next_step                 # standard drafts, no network
 uv run python -m scripts.eval_next_step --mode gateway  # and the real AI, twice per test claim
+uv run python -m scripts.demo_failed_run                # a copy of the app where one lookup fails, for the demo
 ```
 
 ## Inspect state

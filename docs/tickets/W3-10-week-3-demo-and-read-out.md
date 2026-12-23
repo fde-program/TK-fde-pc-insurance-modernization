@@ -23,12 +23,14 @@ Each one shows what the assistant looked at. Then the test results, and our answ
 
 ## Acceptance criteria
 
-- [ ] The new panels use the page width and are easy to scan, with no long empty column. This follows the Week 2 demo feedback.
-- [ ] Demo script, spec and user stories saved under `docs/week-3/`.
-- [ ] The answer on sending by itself is one page, in business language, with what would change our mind.
-- [ ] Open questions for Dana are listed, each with our working assumption.
+- [x] The new panels use the page width and are easy to scan, with no long empty column. This follows the Week 2 demo feedback.
+- [x] Demo script, spec and user stories saved under `docs/week-3/`.
+- [x] The answer on sending by itself is one page, in business language, with what would change our mind.
+- [x] Open questions for Dana are listed, each with our working assumption.
 - [ ] Pull request to the fork's main by **Thursday 12/24 at noon**, with all tests passing. It goes to the program's Codex review and the trainer's review. Nobody at Juniper Vale signs off a pull request.
 
 ## How to check
 
 Follow the demo script on a fresh database: `uv run python -m scripts.reset_db`, then `uv run python -m scripts.pressure surge`.
+
+Files: [demo script and results](../week-3/demo.md), [spec and user stories](../week-3/spec.md), [should it send by itself?](../week-3/sending-by-itself.md), [open questions for Dana](../week-3/questions-for-dana.md).

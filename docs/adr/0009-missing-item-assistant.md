@@ -26,7 +26,7 @@ Adjusters want one click that looks a claim up and drafts a note about the next 
 | Total time | 60 seconds | Someone is waiting |
 | Size of one AI call | 8,000 tokens, with room for the answer | The Week 1 budget |
 
-These are starting values. The Week 3 test-claim report will show whether to change them.
+These were starting values. The Week 3 test-claim report averaged 2.0 AI calls and about 5,200 tokens a request, so we kept them as ceilings.
 
 When a limit is reached or the AI is unavailable, the app reads the fixed lookups itself, uses the standard draft and says why.
 
