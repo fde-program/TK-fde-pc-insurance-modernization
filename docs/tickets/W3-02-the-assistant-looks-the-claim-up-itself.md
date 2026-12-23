@@ -1,0 +1,31 @@
+# W3-02 · The assistant looks the claim up itself
+
+**Status:** Proposed · **For:** the desk (adjusters) · **Size:** M · **Depends on:** W3-01
+
+## Who it helps
+
+Dana, who asked to see what the assistant looked at, and adjusters, who today move between the claim, its evidence and its policy to prepare one request.
+
+## On a busy morning
+
+One click on **Prepare the next step**. The assistant reads what it needs and shows what it looked at.
+
+## What the user sees
+
+A **What it looked at** list with the result: each lookup, the records it read (for example `JVM-EV-260043`), and whether it worked.
+
+## Acceptance criteria
+
+- [ ] One assistant, with a short fixed list of lookups: the claim and its frozen coverage, the evidence list, what's missing (W3-01), earlier requests (W3-07), and this claim's policy search (Week 2).
+- [ ] Every lookup is read-only. No lookup can change a claim, evidence or a decision, or send anything, and a test proves it.
+- [ ] The app fixes which claim is being worked on. The assistant can't open another claim, even if it asks to.
+- [ ] Every lookup uses the signed-in person's own permissions. The assistant never ends a run with more access than it started with: it can't add lookups, change its limits or switch person, and a test proves it.
+- [ ] There is a limit on steps, time and cost for each run. Reaching it stops the run and says so.
+- [ ] The list shown is the lookups that really ran, recorded by the app, not the AI's own account of them.
+- [ ] Without the AI, the page still shows what's missing and offers a standard draft, and says plainly that the AI was not used (as in W1-03).
+
+## How to check
+
+On `JVM-CL-260015`, click **Prepare the next step** and compare the steps with the claim page. Then set `LOSS_DESK_ASSISTANT=local` and repeat.
+
+Tests (planned): `tests/test_request_agent.py`, with a fake model. The design is recorded in a new decision record (ADR 0009).

@@ -1,0 +1,42 @@
+# W3-01 · See what's missing on a claim
+
+**Status:** Proposed · **For:** the desk (adjusters) · **Size:** M · **Depends on:** none
+
+## Who it helps
+
+Adjusters who compare coverage, evidence and claim status by hand before every request.
+
+## On a busy morning
+
+They open a claim and see the one item to deal with next, without working it out.
+
+## What the user sees
+
+A **What's missing** panel on the claim page. The next item comes first and stands out; anything else is listed below it. Each line says what is missing, why it matters, and which record shows it. For example, on `JVM-CL-260015`:
+
+> **One more verified evidence record is needed, after this one is checked.** The driver statement `JVM-EV-260043` is received but not verified. Two verified records are required before decision review.
+
+Each line also says who acts next: the customer, our evidence reviewer, or the adjuster.
+
+## Acceptance criteria
+
+- [ ] The list comes from fixed rules in code, not from the AI, so the same claim always gives the same list.
+- [ ] Exactly one item is marked as next, and the order is a fixed, written rule.
+- [ ] It uses the app's existing rule of two verified evidence records. It never invents a new rule.
+- [ ] Evidence we already hold but haven't verified is a job for our reviewer. It is never something to ask the customer for again.
+- [ ] Rejected evidence doesn't count, and the list says so.
+- [ ] Every line cites the claim, coverage or evidence record behind it.
+- [ ] A claim with nothing missing says "Nothing is missing for decision review". It never says or suggests "approve".
+- [ ] It works on every seeded claim and on the partner claims created by the recorded overnight traffic.
+
+## How to check
+
+- `JVM-CL-260014`: two verified records, so nothing is missing for decision review.
+- `JVM-CL-260015`: one record waiting for our reviewer, and one more needed.
+- `JVM-CL-260016`: no evidence at all, so two records are needed.
+
+## To confirm
+
+Which documents each kind of loss needs (for example photos or a repair estimate for wind damage). The app has no such list today. Until Dana confirms one, the panel counts verified records and may suggest a type of evidence, marked as a suggestion.
+
+Tests (planned): `tests/test_missing_items.py`.

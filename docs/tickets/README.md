@@ -1,6 +1,25 @@
 # Tickets
 
-One file per ticket. Tomás Reyes approves each ticket or sends it back.
+One file per ticket. The approver for each week approves a ticket or sends it back: Tomás Reyes for Weeks 1 and 2, Luis Ortega for Week 3.
+
+## Week 3 · See what's missing, and draft the next step
+
+The rule from Dana Whitfield for this work: the assistant suggests, the adjusters decide. It never approves or denies a claim, never gains access it didn't start with, and shows what it looked at.
+
+The first version is due Thursday 12/24 at noon, with a walk-through with Dana on Monday 12/28. If time runs short, W3-07 is cut to a plain list of approved requests, and W3-09 to the cases that must be zero. The safety tickets (W3-04, W3-05, W3-06, W3-08) are not cut.
+
+| Ticket | For | Size | Status |
+| --- | --- | --- | --- |
+| [W3-01 · See what's missing on a claim](W3-01-see-whats-missing-on-a-claim.md) | Adjusters | M | Proposed |
+| [W3-02 · The assistant looks the claim up itself](W3-02-the-assistant-looks-the-claim-up-itself.md) | Adjusters | M | Proposed |
+| [W3-03 · Draft the next-step note](W3-03-draft-the-next-step-note.md) | Adjusters | M | Proposed |
+| [W3-04 · Who reported it, and who the request goes to](W3-04-who-reported-it-and-who-the-request-goes-to.md) | Adjusters, partners | M | Proposed |
+| [W3-05 · Older and decided claims](W3-05-older-and-decided-claims.md) | Adjusters, compliance | S | Proposed |
+| [W3-06 · The adjuster approves every note](W3-06-the-adjuster-approves-every-note.md) | Adjusters, Dana | M | Proposed |
+| [W3-07 · Remember what we already asked for](W3-07-remember-what-we-already-asked-for.md) | Adjusters, policyholders | M | Proposed |
+| [W3-08 · When a lookup fails or the AI goes off track](W3-08-when-a-lookup-fails-or-the-ai-goes-off-track.md) | Adjusters, AI platform | M | Proposed |
+| [W3-09 · Prove the drafts are right, and keep names out](W3-09-prove-the-drafts-are-right.md) | Dana, compliance | M | Proposed |
+| [W3-10 · Week 3 demo and read-out](W3-10-week-3-demo-and-read-out.md) | Dana, Luis, program reviewers | S | Proposed |
 
 ## Week 2 · Find the right policy wording, then prove it
 
