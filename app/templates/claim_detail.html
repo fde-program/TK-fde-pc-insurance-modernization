@@ -16,13 +16,17 @@
 
 <section class="claim-survey" aria-label="Claim evidence line">
   <div class="survey-block survey-block--coverage">
-    <div class="block-title-row"><h2>Coverage snapshot</h2><span class="generation-badge generation-badge--g{{ snapshot_view.generation }}">{% if snapshot_view.generation == 1 %}Older AS400 format{% else %}Current format{% endif %}</span></div>
+    <div class="block-title-row"><h2>Coverage snapshot</h2>{% if snapshot_view %}<span class="generation-badge generation-badge--g{{ snapshot_view.generation }}">{% if snapshot_view.generation == 1 %}Older AS400 format{% else %}Current format{% endif %}</span>{% endif %}</div>
     <p><a href="/policies/{{ claim.policy_number }}"><code>{{ claim.policy_number }}</code></a>, {{ claim.holder_name }}</p>
+    {% if not snapshot_view %}<p class="constraint-note constraint-note--warning" data-coverage-unknown>The frozen coverage can't be read, so its amounts are unknown. Check the archived Polaris form. Don't use today's policy amounts.</p>
+    {% else %}
+    {% if snapshot_view.no_limits %}<p class="constraint-note constraint-note--warning" data-coverage-unknown>The frozen coverage has no limits, so they are unknown. Check the archived Polaris form. Don't use today's policy amounts.</p>{% endif %}
     <dl class="fact-grid fact-grid--compact">
       {% for line in snapshot_view.lines %}<div><dt>{{ line.label }}</dt><dd>{% if line.amount_usd is none %}<span class="unmigrated-mark" title="Limit not migrated from Polaris">Not migrated</span>{% else %}{{ line.amount_usd|money }}{% endif %}</dd></div>{% endfor %}
       {% for line in snapshot_view.deductibles %}<div><dt>{{ line.label }}</dt><dd>{% if line.amount_usd is none %}<span class="unmigrated-mark" title="Deductible not migrated from Polaris">Not migrated</span>{% else %}{{ line.amount_usd|money }}{% endif %}</dd></div>{% endfor %}
     </dl>
     {% if snapshot_view.unmigrated %}<p class="constraint-note constraint-note--warning">An amount was never moved over from Polaris, the old policy system, so it is unknown. Amount checks fall back to the archived paper form, and the audit trail records the gap.</p>{% endif %}
+    {% endif %}
     {% if mirror_diverged %}<p class="constraint-note constraint-note--warning">The policy has changed since this claim was created{% if claim.policy_status != 'ACTIVE' %} and the policy is now {{ claim.policy_status|lower }}{% endif %}. This claim still uses the frozen coverage above.</p>{% endif %}
     <small>Frozen when the claim was created. Policy last updated {{ claim.mirror_updated_at|plain_time }}.</small>
   </div>

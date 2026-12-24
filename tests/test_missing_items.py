@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from html import unescape
 
 import pytest
 
 from app.config import FIXTURES_DIR
 from app.db import connect
 from app.domain import ClaimStatus
+from app.modernization.claim_context import build_claim_packet
 from app.modernization.missing_items import State, Who, claim_origin, find_missing
 from tests.conftest import choose_role
 
@@ -132,6 +134,48 @@ def test_unreadable_coverage_is_unknown_not_an_error(seeded):
     claim = claim_of(seeded, "JVM-CL-260016")
     claim["coverage_snapshot"] = {"schema_version": 9}
     assert [item.code for item in find_missing(claim).team_items] == ["coverage_unreadable"]
+
+
+UNREADABLE = "The frozen coverage can't be read, so its amounts are unknown."
+NO_LIMITS = "The frozen coverage has no limits, so they are unknown."
+
+
+@pytest.mark.parametrize("number", ["JVM-CL-250902", "JVM-CL-260016"])  # decided, open
+@pytest.mark.parametrize(
+    ("snapshot", "message", "code"),
+    [
+        ({"schema_version": 9, "dwelling": 5}, UNREADABLE, "coverage_unreadable"),
+        ({"schemaVersion": 9}, UNREADABLE, "coverage_unreadable"),
+        ({"schema_version": 2}, NO_LIMITS, "no_limits"),
+        ({"schemaVersion": 1}, NO_LIMITS, "no_limits"),
+    ],
+)
+def test_coverage_we_cannot_use_is_plain_on_the_page(
+    client, seeded, number, snapshot, message, code
+):
+    """The page opens, says the amounts are unknown and makes none up, decided or not."""
+
+    with connect(seeded.state.settings.database_path) as connection:
+        connection.execute(
+            "UPDATE claims SET coverage_snapshot_json = ? WHERE claim_number = ?",
+            (json.dumps(snapshot), number),
+        )
+        connection.commit()
+    choose_role(client, "eli.brooks")
+    response = client.get(f"/claims/{number}")
+    assert response.status_code == 200
+    page = unescape(response.text)
+    assert f'data-team-item="{code}"' in page
+    block = page.split("<h2>Coverage snapshot</h2>")[1].split("<h2>Reported account</h2>")[0]
+    assert "data-coverage-unknown" in block and message in block
+    assert "$" not in block
+
+    found = find_missing(claim_of(seeded, number))
+    assert (message in found.headline) == (found.state is State.DECIDED)
+    if found.state is State.DECIDED:
+        assert found.headline in page
+    packet = build_claim_packet(seeded.state.repositories, number)
+    assert any("unknown" in caveat for caveat in packet.caveats if "frozen" in caveat)
 
 
 def test_every_claim_gets_one_cited_repeatable_result_and_no_decision(seeded):

@@ -38,6 +38,28 @@ def test_coverage_view_normalizes_both_generations():
         coverage_view({"schemaVersion": 1, "covLines": [{"cd": "DWEL", "lim": "lots"}]})
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"schemaVersion": 9},
+        {"schemaVersion": 2, "dwelling": 420000},
+        {"schemaVersion": 1, "covLines": None},
+        {"schemaVersion": 1, "covLines": ["DWEL"]},
+        [],
+        None,
+    ],
+)
+def test_an_unknown_format_is_never_read_as_amounts(raw):
+    with pytest.raises(UnknownCoverageShape):
+        coverage_view(raw)
+
+
+def test_a_snapshot_without_limits_says_so():
+    assert coverage_view({"schema_version": 2}).no_limits
+    assert coverage_view({"schemaVersion": 1}).no_limits
+    assert not coverage_view({"schemaVersion": 1, "covLines": [{"cd": "DWEL", "lim": 0}]}).no_limits
+
+
 def test_backfill_ledger_matches_the_unchecksummed_evidence(app):
     with connect(app.state.settings.database_path) as connection:
         remaining = connection.execute(

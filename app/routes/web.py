@@ -15,7 +15,7 @@ from app.auth import (
     verify_csrf,
 )
 from app.domain import ClaimStatus, DomainError, EvidenceStatus, Permission
-from app.legacy.coverage import coverage_view
+from app.legacy.coverage import UnknownCoverageShape, coverage_view
 from app.modernization.claim_context import redactor_for
 from app.modernization.claim_tools import LOOKUPS
 from app.modernization.missing_items import claim_origin, find_missing
@@ -327,7 +327,10 @@ def _render_claim(request: Request, claim_number: str, **extra):
     policy_result = extra.get("policy_result") or _search_policy(request, claim)
     current = ClaimStatus(claim["status"])
     transitions = [item.value for item in request.app.state.allowed_transitions[current]]
-    snapshot_view = coverage_view(claim["coverage_snapshot"])
+    try:
+        snapshot_view = coverage_view(claim["coverage_snapshot"])
+    except UnknownCoverageShape:
+        snapshot_view = None  # The page says the amounts are unknown.
     mirror_diverged = (
         claim["policy_status"] != "ACTIVE"
         or json.loads(claim["policy_coverage_json"]) != claim["coverage_snapshot"]

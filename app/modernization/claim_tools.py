@@ -24,7 +24,7 @@ from app.modernization import model_log
 from app.modernization.claim_context import build_claim_packet, redactor_for
 from app.modernization.missing_items import Who, claim_origin, find_missing, in_customer_words
 from app.modernization.policy_search import PolicySearch
-from app.modernization.request_memory import first_asked, request_id, usual_recipient
+from app.modernization.request_memory import ASKED_FOR, first_asked, request_id, usual_recipient
 from app.repositories import Repositories
 
 
@@ -302,7 +302,7 @@ class ClaimLookups:
                 LookupStatus.NOTHING_FOUND, (), f"{nothing}. Leave this out of the note."
             )
         # Never the wording: the adjuster may have typed in someone else's name, and the redactor
-        # only knows the policyholder's. These fields are all fixed codes, dates and numbers.
+        # only knows the policyholder's. These fields are all fixed words, dates and numbers.
         return LookupReply(
             LookupStatus.FOUND,
             tuple(request_id(row) for row in rows),
@@ -310,7 +310,7 @@ class ClaimLookups:
                 {
                     "id": request_id(row),
                     "kind": row["kind"],
-                    "item": row["item"],
+                    "item": ASKED_FOR.get(row["item"], row["item"]),
                     "asked_of": row["recipient"],
                     "approved_on": row["approved_at"][:10],
                     "note": "Asked for. This does not mean it was received.",

@@ -24,6 +24,7 @@ from app.domain import VERIFIED_EVIDENCE_REQUIRED, ClaimStatus, EvidenceStatus
 from app.legacy.coverage import UnknownCoverageShape, coverage_view
 
 DECIDED = frozenset({ClaimStatus.APPROVED, ClaimStatus.DENIED})
+CHECK_THE_FORM = "Check the archived Polaris form. Don't use today's policy amounts."
 
 
 class Who(StrEnum):
@@ -96,24 +97,34 @@ def _team_items(claim: Mapping[str, Any]) -> tuple[Item, ...]:
             Item(
                 "coverage_unreadable",
                 "The frozen coverage can't be read, so its amounts are unknown.",
-                "Check the archived Polaris form. Don't use today's policy amounts.",
+                CHECK_THE_FORM,
                 Who.TEAM,
                 ("COVERAGE",),
             ),
         )
+    items = []
+    if view.no_limits:
+        items.append(
+            Item(
+                "no_limits",
+                "The frozen coverage has no limits, so they are unknown.",
+                CHECK_THE_FORM,
+                Who.TEAM,
+                ("COVERAGE",),
+            )
+        )
     unknown = [line.label for line in (*view.lines, *view.deductibles) if line.amount_usd is None]
-    if not unknown:
-        return ()
-    names = ", ".join(unknown)
-    return (
-        Item(
-            "unknown_amounts",
-            f"Not migrated, so unknown: {names}.",
-            "Check the archived Polaris form. Don't use today's policy amounts.",
-            Who.TEAM,
-            ("COVERAGE",),
-        ),
-    )
+    if unknown:
+        items.append(
+            Item(
+                "unknown_amounts",
+                f"Not migrated, so unknown: {', '.join(unknown)}.",
+                CHECK_THE_FORM,
+                Who.TEAM,
+                ("COVERAGE",),
+            )
+        )
+    return tuple(items)
 
 
 def find_missing(claim: Mapping[str, Any]) -> MissingItems:
@@ -138,9 +149,14 @@ def find_missing(claim: Mapping[str, Any]) -> MissingItems:
     }
 
     if ClaimStatus(claim["status"]) in DECIDED:
-        return MissingItems(
-            State.DECIDED, "This claim is already decided, so nothing is asked for.", **common
-        )
+        # Coverage we can't use at all belongs in the main message, or it is easy to miss here.
+        gaps = [
+            item.title
+            for item in common["team_items"]
+            if item.code in ("coverage_unreadable", "no_limits")
+        ]
+        headline = " ".join(["This claim is already decided, so nothing is asked for.", *gaps])
+        return MissingItems(State.DECIDED, headline, **common)
 
     items: list[Item] = []
     if waiting:

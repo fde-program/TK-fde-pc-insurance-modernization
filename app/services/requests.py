@@ -1,8 +1,8 @@
 """Saves the note an adjuster approved (W3-06). The assistant has no reference to this.
 
 Drafts aren't stored. The form carries a token that ties a draft to its run, its claim, the person
-who prepared it and the claim as it was then. The token is worked out again when they approve, so
-a changed claim, another person or a made-up run number never matches.
+who prepared it, the claim as it was then and its next step. The token is worked out again when
+they approve, so a changed claim, another person or a made-up run number never matches.
 """
 
 from __future__ import annotations
@@ -42,8 +42,9 @@ class RequestService:
         claim: Mapping[str, Any],
         requests: Sequence[Mapping[str, Any]],
     ) -> str:
-        """Ties a draft to this run, person and claim as it is now."""
+        """Ties a draft to this run, person, claim and next step as they are now."""
 
+        next_item = find_missing(claim).next_item
         state = [
             "draft",
             run_number,
@@ -54,6 +55,7 @@ class RequestService:
             sorted((e["evidence_number"], e["status"]) for e in claim["evidence"]),
             (claim.get("partner_submission") or {}).get("conflict_count"),
             [row["id"] for row in requests],
+            next_item.code if next_item else None,
         ]
         return hmac.new(self._secret, json.dumps(state).encode(), hashlib.sha256).hexdigest()
 

@@ -241,6 +241,11 @@ def build_claim_packet(
                 "This claim predates the 2026-01 migration and carries a generation-1 coverage "
                 "snapshot."
             )
+        if view.no_limits:
+            caveats.append(
+                "The frozen coverage snapshot has no limits, so they are unknown. Do not infer "
+                "them from the current policy or any policy document."
+            )
         if view.unmigrated or any(line.amount_usd is None for line in view.deductibles):
             caveats.append(
                 "At least one coverage amount was not migrated and is unknown. Do not infer it "

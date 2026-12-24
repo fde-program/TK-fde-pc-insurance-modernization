@@ -149,6 +149,7 @@ def test_the_wording_of_an_earlier_request_never_reaches_the_ai(client, app):
     agent.run(CLAIM, actor_id="eli.brooks", needs_note=True, run_id="t")
     sent = " ".join(str(message.content) for message in model.seen[-1])
     assert "REQUEST-1" in sent and "approved_on" in sent
+    assert "More documents or photos" in sent and "more_evidence" not in sent
     for secret in secrets:
         assert secret not in sent
 

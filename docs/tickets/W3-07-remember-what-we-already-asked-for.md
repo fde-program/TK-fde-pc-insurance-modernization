@@ -24,6 +24,10 @@ An **Already asked for** list on the claim: what, when, who approved it, and whe
 - [x] Memory survives restarting the app.
 - [x] Earlier requests are cleaned of names and contact details before the AI sees them.
 
+## How it was built
+
+The AI is told what was asked for, of whom and when. It never sees the wording of an earlier request, even with names removed: an adjuster may have typed in someone else's name, and the app can only remove names it knows. The adjuster still sees the full wording under **Already asked for**.
+
 ## How to check
 
 On `JVM-CL-260016`, approve a request, restart the app and prepare another. The page shows the first request, and the new draft is a reminder.

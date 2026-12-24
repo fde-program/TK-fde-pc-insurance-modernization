@@ -228,7 +228,7 @@ On approval, in one transaction, the server checks that:
 
 1. the person is an adjuster (new permission `approve_request`);
 2. the claim isn't decided;
-3. the claim hasn't changed since the draft was prepared, using a signed fingerprint of the run, the person, the claim's status and evidence, and its earlier requests;
+3. the claim hasn't changed since the draft was prepared, using a signed fingerprint of the run, the person, the claim's status and evidence, its earlier requests and its next step;
 4. the adjuster confirmed who the request is for;
 5. this draft wasn't already approved, so a double click saves one.
 

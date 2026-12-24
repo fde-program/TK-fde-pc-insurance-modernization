@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from app.db import connect
 from app.domain import Permission, Role, can
+from app.modernization.missing_items import find_missing
 from app.modernization.request_agent import Ended
 from tests.conftest import choose_role, csrf_from
 from tests.requests_helpers import add_evidence, approve, form_of, saved, send
@@ -129,6 +131,20 @@ def test_a_claim_that_changed_must_be_prepared_again(client, app, change):
     page = send(client, CLAIM, data)
     assert "This claim changed after the draft was made" in page.text
     assert "The old draft." not in [row["approved_text"] for row in saved(app, CLAIM)]
+
+
+def test_a_draft_is_refused_when_the_next_step_changed(client, app, monkeypatch):
+    """Even if nothing on the claim changed, such as when our own rules did."""
+
+    data = form_of(prepare(client, claim=CLAIM))
+
+    def other_step(claim):
+        found = find_missing(claim)
+        return replace(found, next_item=replace(found.next_item, code="another_step"))
+
+    monkeypatch.setattr("app.services.requests.find_missing", other_step)
+    assert "This claim changed after the draft was made" in send(client, CLAIM, data).text
+    assert saved(app, CLAIM) == []
 
 
 def test_a_decided_claim_is_refused(client, app):

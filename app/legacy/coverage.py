@@ -50,6 +50,11 @@ class CoverageView:
     deductibles: tuple[CoverageLine, ...]
 
     @property
+    def no_limits(self) -> bool:
+        """The snapshot names no limit at all, which happens when Polaris sent blank coverage."""
+        return not self.lines
+
+    @property
     def unmigrated(self) -> bool:
         return any(line.amount_usd is None for line in self.lines)
 
@@ -68,7 +73,10 @@ class UnknownCoverageShape(ValueError):
 
 def _gen1_view(raw: dict[str, Any]) -> CoverageView:
     lines = []
-    for item in raw.get("covLines", []):
+    listed = raw.get("covLines", [])
+    if not isinstance(listed, list) or not all(isinstance(item, dict) for item in listed):
+        raise UnknownCoverageShape("Generation 1 limits are not a list of lines.")
+    for item in listed:
         code = str(item.get("cd", "")).upper()
         label = GEN1_LINE_LABELS.get(code, f"Legacy line {code or '?'}")
         cents = item.get("lim")
@@ -104,8 +112,11 @@ def _gen2_view(raw: dict[str, Any]) -> CoverageView:
 
 def coverage_view(raw: dict[str, Any]) -> CoverageView:
     """Normalize either snapshot generation into one display/validation shape."""
+    if not isinstance(raw, dict):
+        raise UnknownCoverageShape("The snapshot is not a set of named amounts.")
     if raw.get("schemaVersion") == 1:
         return _gen1_view(raw)
-    if raw.get("schema_version", 2) == 2:
+    # Any other schemaVersion is a format we don't know, never a dollar amount.
+    if "schemaVersion" not in raw and raw.get("schema_version", 2) == 2:
         return _gen2_view(raw)
     raise UnknownCoverageShape(f"Unknown coverage schema marker in {sorted(raw)!r}.")
