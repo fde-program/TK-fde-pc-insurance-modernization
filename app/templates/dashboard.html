@@ -25,7 +25,7 @@
         <td data-label="Claim"><a href="/claims/{{ claim.claim_number }}"><code>{{ claim.claim_number }}</code></a><span><code>{{ claim.policy_number }}</code></span></td>
         <td data-label="Policyholder">{{ claim.holder_name }}</td>
         <td data-label="Loss">{{ claim.loss_type }}</td>
-        <td data-label="Incident"><time datetime="{{ claim.incident_date }}">{{ claim.incident_date }}</time></td>
+        <td data-label="Incident"><time datetime="{{ claim.incident_date }}">{{ claim.incident_date|plain_date }}</time></td>
         <td data-label="Status"><span class="status status--{{ claim.status|lower }}">{{ claim.status|replace('_', ' ')|title }}</span></td>
       </tr>
       {% endfor %}

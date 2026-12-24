@@ -236,6 +236,23 @@ def import_extract(database_path: Path, extract_path: Path) -> ImportResult:
                     (sequence, line_number, line, str(exc), applied_at),
                 )
                 continue
+            # Claim text keeps the old name and address, so remember them for the redactor.
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO policy_former_details(
+                    policy_id, holder_name, property_address, replaced_at
+                )
+                SELECT id, holder_name, property_address, :applied_at FROM policies
+                WHERE policy_number = :policy_number
+                  AND (holder_name <> :holder_name OR property_address <> :property_address)
+                """,
+                {
+                    "policy_number": parsed["policy_number"],
+                    "holder_name": parsed["holder_name"],
+                    "property_address": parsed["property_address"],
+                    "applied_at": applied_at,
+                },
+            )
             connection.execute(
                 """
                 INSERT INTO policies(

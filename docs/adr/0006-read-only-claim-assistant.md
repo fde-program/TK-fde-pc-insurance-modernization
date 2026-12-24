@@ -27,4 +27,4 @@ Claims Operations asked to see "something quick": give an AI a claim and its pol
 - Behind the `Answerer` interface, other Bedrock models or a Google Cloud provider can be added without touching the packet or the UI (spec ticket LD-205). Changing the model needs the evaluation set (LD-102) to be re-run.
 - Answers cost one model call per question. There is no caching yet.
 - The local fallback is weak at open questions. It quotes matching text and says it can't reason.
-- Name redaction works on known values from the policy row. A name that appears only in free text and nowhere in the policy row would not be caught. The allowlist keeps the main free-text fields small, and LD-104 adds a CI guard.
+- Name redaction works on known values from the policy row, and on the names and addresses it had before a Polaris extract changed them (kept since 12/24/2026; earlier changes were not recorded). A name that appears only in free text and nowhere in the policy row would not be caught. The allowlist keeps the main free-text fields small, and LD-104 adds a CI guard.

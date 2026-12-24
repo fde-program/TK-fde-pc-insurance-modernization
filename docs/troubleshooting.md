@@ -14,7 +14,7 @@ Check the selected role first. If the role should have authority, reload the pag
 
 ## The seed looks stale
 
-Run the reset command. The local database under `.local/` is disposable and ignored by Git; a reset also clears the outbox dispatch ledger. Never replace committed seed definitions with real data.
+Run the reset command. Restarting the app never replaces existing data. The local database under `.local/` is disposable and ignored by Git; a reset also clears the outbox dispatch ledger. Never replace committed seed definitions with real data.
 
 ## A mirror import was rejected
 

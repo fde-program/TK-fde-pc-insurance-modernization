@@ -34,6 +34,8 @@ LOSS_CAUSE_CODES = {
     "FIRE04": "Fire",
     "HAIL05": "Hail",
 }
+# Optional in the wire contract. Kept as sent, cut to this length; it never changes the reply.
+MAX_REPORTED_BY = 80
 REQUIRED_FIELDS = ("submissionId", "polNo", "dtIncident", "lossCause", "lossDesc", "lossLoc")
 
 
@@ -160,6 +162,12 @@ class FnolBridgeService:
                 """,
                 (submission_id, payload_sha256, claim["id"], now, now),
             )
+            reported_by = payload.get("reportedBy")
+            if isinstance(reported_by, str) and reported_by.strip():
+                connection.execute(
+                    "INSERT INTO fnol_sources(submission_id, reported_by) VALUES (?, ?)",
+                    (submission_id, reported_by.strip()[:MAX_REPORTED_BY]),
+                )
             return 201, {
                 "status": "ACCEPTED",
                 "claimNo": claim_number,

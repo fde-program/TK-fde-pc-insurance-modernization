@@ -1,0 +1,138 @@
+{#- What's missing and who reported it (W3-01, W3-04, W3-05), and what the assistant looked at (W3-02, W3-08). Consumes the route's MissingItems, Origin, RunResult and saved runs. -#}
+{% macro sources(item) -%}
+<span class="next-step__sources">Based on {% for source in item.sources %}{% if source == 'CLAIM' %}the claim record{% elif source == 'COVERAGE' %}the frozen coverage{% else %}<a href="#{{ source }}"><code>{{ source }}</code></a>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+{%- endmacro %}
+{% macro record(id) -%}
+{% if id == 'CLAIM' %}claim record{% elif id == 'COVERAGE' %}frozen coverage{% elif id.startswith('JVM-EV-') %}<a href="#{{ id }}"><code>{{ id }}</code></a>{% else %}<code>{{ id }}</code>{% endif %}
+{%- endmacro %}
+{% macro looked_at(steps) -%}
+<ol class="run-steps">
+  {% for step in steps %}
+  {% set lookup = lookups.get(step.lookup) %}
+  <li data-step="{{ step.lookup }}" data-result="{{ step.result }}"><strong>{{ lookup.label if lookup else 'Something it isn\'t allowed to look at' }}</strong>
+    <span>{% if step.result == 'found' %}Found: {% for id in step.records %}{{ record(id) }}{% if not loop.last %}, {% endif %}{% endfor %}{% elif step.result == 'nothing_found' %}{{ lookup.nothing }}{% elif step.result == 'failed' %}Couldn't read {{ lookup.unreadable }}{% else %}Refused by the app, so it didn't run{% endif %}</span></li>
+  {% else %}<li>It didn't look anything up.</li>
+  {% endfor %}
+</ol>
+{%- endmacro %}
+{% set ended_labels = {'running': 'Did not finish', 'note_written': 'Finished', 'standard_draft': 'Finished without the AI', 'nothing_to_prepare': 'Nothing to prepare', 'lookup_failed': "Stopped: a lookup failed", 'error': 'Stopped by an error'} %}
+<section class="next-step" id="next-step" aria-labelledby="next-step-title">
+  <div class="next-step__main">
+    <h2 id="next-step-title">What's missing</h2>
+    {% if missing.next_item %}
+    <article class="next-step__item" data-next-item="{{ missing.next_item.code }}">
+      <span class="next-step__tag">Next</span>
+      <h3>{{ missing.next_item.title }}</h3>
+      <p>{{ missing.next_item.why }}</p>
+      <p class="next-step__who"><strong>Who acts:</strong> {{ missing.next_item.who.value }}. {{ sources(missing.next_item) }}</p>
+    </article>
+    {% else %}
+    <p class="next-step__clear" data-missing-state="{{ missing.state.value }}">{{ missing.headline }}</p>
+    {% endif %}
+    {% if missing.next_item and 'prepare_request' in permissions %}
+    <form class="next-step__prepare" action="/claims/{{ claim.claim_number }}/next-step#next-step" method="post" data-progressive-form>
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button type="submit" class="button button--{{ 'secondary' if run_result else 'primary' }}">{{ 'Prepare it again' if run_result else 'Prepare the next step' }}</button>
+      <small>The assistant reads this claim. It changes nothing and sends nothing.</small>
+    </form>
+    {% endif %}
+    {% if missing.later or missing.team_items %}
+    <ul class="next-step__later">
+      {% for item in missing.later %}<li data-later-item="{{ item.code }}"><strong>After that: {{ item.title }}</strong> {{ item.why }} <strong>Who acts:</strong> {{ item.who.value }}. {{ sources(item) }}</li>{% endfor %}
+      {% for item in missing.team_items %}<li data-team-item="{{ item.code }}"><strong>For our team: {{ item.title }}</strong> {{ item.why }} {{ sources(item) }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  <div class="next-step__side">
+    <h2>Who reported it</h2>
+    <dl class="next-step__facts">
+      <div><dt>{% if origin.from_partner %}Reported by{% else %}Recorded by{% endif %}</dt><dd data-origin>{{ origin.label }}</dd></div>
+      {% if origin.from_partner %}<div><dt>Partner</dt><dd data-partner>{{ origin.partner or 'Not recorded' }}</dd></div>{% endif %}
+      <div><dt>Contact details</dt><dd>None on file</dd></div>
+      <div><dt>Evidence</dt><dd>{{ missing.verified|length }} verified, {{ missing.waiting|length }} waiting for review{% if missing.rejected %}, {{ missing.rejected|length }} rejected (not counted){% endif %}</dd></div>
+    </dl>
+    {% if origin.has_other_version %}<p class="constraint-note constraint-note--warning" data-other-version>The partner later sent different details that are not on this claim. Check with the partner before asking the customer.</p>{% endif %}
+  </div>
+  {% if run_result %}
+  <div class="next-step__run" aria-live="polite" data-run="{{ run_number }}" data-ended="{{ run_result.ended }}">
+    {% if run_result.draft_refused %}<p class="constraint-note constraint-note--warning" data-draft-refused><strong>The AI's draft broke a rule, so it isn't shown.</strong> This is the standard draft instead. Reason: {{ run_result.plain_reason }}.</p>
+    {% elif run_result.plain_reason %}<p class="constraint-note constraint-note--warning" data-ai-not-used><strong>The AI model was not used.</strong> This is the standard draft. Reason: {{ run_result.plain_reason }}.</p>{% endif %}
+    {% if run_result.ended == 'lookup_failed' %}<p class="constraint-note constraint-note--warning" data-lookup-failed><strong>Couldn't read {{ run_result.failed_lookup }}, so nothing was drafted.</strong> This is a problem on our side. It doesn't mean anything is missing from the customer.</p>
+    {% elif run_result.ended == 'error' %}<p class="constraint-note constraint-note--warning"><strong>Something went wrong, so nothing was drafted.</strong> The run was still saved.</p>
+    {% elif run_result.ended == 'nothing_to_prepare' %}<p>{{ missing.headline }} There is nothing to draft.</p>{% endif %}
+    <div class="{{ 'next-step__result' if run_result.draft else '' }}">
+      {% if run_result.draft %}
+      {% set draft = run_result.draft %}
+      <form class="draft" action="/claims/{{ claim.claim_number }}/requests" method="post" data-draft="{{ draft.kind.value }}" data-by-ai="{{ 'yes' if draft.by_ai else 'no' }}" data-approve-form data-progressive-form>
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="run_number" value="{{ run_number }}">
+        <input type="hidden" name="draft_id" value="{{ draft_id }}">
+        <h3>{{ 'Request' if draft.kind == 'request' else 'Internal note' }} <span class="assistant-tag">Draft, not sent</span></h3>
+        {% if draft.first_asked_on %}<p class="constraint-note constraint-note--warning" data-reminder><strong>This is a reminder.</strong> It was first asked for on {{ draft.first_asked_on|string|plain_date }}. The app doesn't know whether that request was sent, so check first.</p>{% endif %}
+        {% if draft.kind == 'request' %}
+        <fieldset class="draft__who">
+          <legend>Who is this request for?</legend>
+          <label><input type="radio" name="recipient" value="policyholder" required> Policyholder{% if draft.partner_text %} (suggested){% endif %}</label>
+          {% if draft.partner_text %}<label><input type="radio" name="recipient" value="partner" required> The partner who reported it</label>{% endif %}
+          <small>No contact details on file.</small>
+        </fieldset>
+        {% else %}<p><strong>For:</strong> {{ draft.addressed_to }}</p>{% endif %}
+        <div class="draft__text" data-text-for="policyholder">
+          <label for="draft-text">{{ 'Request to the policyholder' if draft.kind == 'request' else 'Note to our reviewer' }}</label>
+          <textarea id="draft-text" name="text" rows="{{ 13 if draft.kind == 'request' and not draft.by_ai else 7 }}" maxlength="4000" autocomplete="off">{{ draft.text }}</textarea>
+          <p class="run-meta">{{ 'Written by AI and checked by fixed rules. Read it before you use it' if draft.by_ai else 'Standard wording' }}. Based on {% for id in draft.sources %}{{ record(id) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+        </div>
+        {% if draft.partner_text %}
+        <div class="draft__text" data-text-for="partner">
+          <label for="partner-text">Request to the partner</label>
+          <textarea id="partner-text" rows="14" readonly>{{ draft.partner_text }}</textarea>
+          <p class="run-meta">Standard wording, used only if you choose the partner. It can't be edited, so it never carries the policyholder's details.</p>
+        </div>
+        {% endif %}
+        <div class="draft__actions">
+          {% if 'approve_request' in permissions %}<button type="submit" class="button button--primary">Approve</button>{% endif %}
+          <button type="button" class="button button--secondary" data-edit-draft hidden>Edit</button>
+          <a class="button button--quiet" href="/claims/{{ claim.claim_number }}">Discard</a>
+        </div>
+        <p class="run-meta">Approving saves the text on this claim. It sends nothing and doesn't change the status. Leaving this page loses the draft.</p>
+      </form>
+      {% endif %}
+      <div>
+        <h3>What it looked at</h3>
+        {{ looked_at(run_result.steps) }}
+        <p class="run-meta">Run <code>{{ run_number }}</code>. The app recorded this list as each lookup ran.</p>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  {% if asked_for %}
+  <div class="next-step__asked" id="already-asked">
+    <h2>Already asked for</h2>
+    <ul>
+      {% for item in asked_for %}
+      <li data-asked-for>
+        <p><strong>{{ item.what }}</strong>, on {{ item.approved_at|plain_date }}. For: {{ item.recipient }}.</p>
+        <p>Approved by {{ item.approved_by }}. Not sent: copy it into your usual channel.</p>
+        <p data-since>{% if item.since %}Evidence added since: {% for id, status in item.since %}{{ record(id) }} ({{ status }}){% if not loop.last %}, {% endif %}{% endfor %}. Check whether it is what we asked for.{% else %}Nothing has arrived since.{% endif %}</p>
+        <details><summary>Show the approved text</summary><pre>{{ item.text }}</pre><button type="button" class="button button--secondary" data-copy-previous hidden>Copy</button></details>
+        <p class="run-meta">Prepared in run <code>{{ item.run_number }}</code>, listed under Earlier runs.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% set earlier = assistant_runs|rejectattr('run_number', 'equalto', run_number)|list %}
+  {% if earlier %}
+  <details class="next-step__runs" data-earlier-runs>
+    <summary>Earlier runs ({{ earlier|length }})</summary>
+    <ul>
+      {% for run in earlier %}
+      <li><details data-saved-run="{{ run.run_number }}"><summary><code>{{ run.run_number }}</code> {{ run.actor_name }}, {{ run.started_at|plain_time }}. {{ ended_labels.get(run.ended, run.ended) }}</summary>
+        {{ looked_at(run.steps) }}
+        <p class="run-meta">{% if run.engine == 'standard' %}Without the AI{% elif run.engine %}{{ run.engine }}{% else %}No model recorded{% endif %}{% if run.reason %}: {{ run_reasons.get(run.reason, run.reason) }}{% endif %}. {{ run.ai_calls }} AI call{{ '' if run.ai_calls == 1 else 's' }}, {{ '%.1f'|format(run.duration_ms / 1000) }} seconds.</p>
+      </details></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>

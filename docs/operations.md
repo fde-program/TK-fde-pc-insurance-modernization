@@ -73,3 +73,7 @@ See ADR 0005; the ledger file is a broker stand-in, not Kafka.
 `uv run python -m scripts.reset_db` recreates the database and clears the
 dispatch ledger. Fixtures under `fixtures/` are committed and never mutated by
 the scripts.
+
+This is the only way to clear the database. Starting the app fills an empty one
+and leaves any other alone, even when the sample data has a newer version. It
+then logs a reminder to reset.

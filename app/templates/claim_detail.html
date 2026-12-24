@@ -4,7 +4,7 @@
 <header class="claim-head">
   <div>
     <div class="claim-id-line"><h1>{{ claim.claim_number }}</h1><span class="status status--{{ claim.status|lower }}">{{ claim.status|replace('_', ' ')|title }}</span></div>
-    <p>{{ claim.loss_type }} on {{ claim.incident_date }}, {{ claim.location }}</p>
+    <p>{{ claim.loss_type }} on {{ claim.incident_date|plain_date }}, {{ claim.location }}</p>
   </div>
   <dl>
     <div><dt>Assigned</dt><dd>{{ claim.assigned_name }}</dd></div>
@@ -12,22 +12,28 @@
   </dl>
 </header>
 
+{% include "_next_step.html" %}
+
 <section class="claim-survey" aria-label="Claim evidence line">
   <div class="survey-block survey-block--coverage">
-    <div class="block-title-row"><h2>Coverage snapshot</h2><span class="generation-badge generation-badge--g{{ snapshot_view.generation }}">{% if snapshot_view.generation == 1 %}AS400 generation 1{% else %}Mirror generation 2{% endif %}</span></div>
+    <div class="block-title-row"><h2>Coverage snapshot</h2>{% if snapshot_view %}<span class="generation-badge generation-badge--g{{ snapshot_view.generation }}">{% if snapshot_view.generation == 1 %}Older AS400 format{% else %}Current format{% endif %}</span>{% endif %}</div>
     <p><a href="/policies/{{ claim.policy_number }}"><code>{{ claim.policy_number }}</code></a>, {{ claim.holder_name }}</p>
+    {% if not snapshot_view %}<p class="constraint-note constraint-note--warning" data-coverage-unknown>The frozen coverage can't be read, so its amounts are unknown. Check the archived Polaris form. Don't use today's policy amounts.</p>
+    {% else %}
+    {% if snapshot_view.no_limits %}<p class="constraint-note constraint-note--warning" data-coverage-unknown>The frozen coverage has no limits, so they are unknown. Check the archived Polaris form. Don't use today's policy amounts.</p>{% endif %}
     <dl class="fact-grid fact-grid--compact">
       {% for line in snapshot_view.lines %}<div><dt>{{ line.label }}</dt><dd>{% if line.amount_usd is none %}<span class="unmigrated-mark" title="Limit not migrated from Polaris">Not migrated</span>{% else %}{{ line.amount_usd|money }}{% endif %}</dd></div>{% endfor %}
       {% for line in snapshot_view.deductibles %}<div><dt>{{ line.label }}</dt><dd>{% if line.amount_usd is none %}<span class="unmigrated-mark" title="Deductible not migrated from Polaris">Not migrated</span>{% else %}{{ line.amount_usd|money }}{% endif %}</dd></div>{% endfor %}
     </dl>
-    {% if snapshot_view.unmigrated %}<p class="constraint-note constraint-note--warning">A generation-1 limit never left Polaris. Amount checks fall back to the archived paper form, and the audit trail records the gap.</p>{% endif %}
-    {% if mirror_diverged %}<p class="constraint-note constraint-note--warning">The live mirror has moved since first notice{% if claim.policy_status != 'ACTIVE' %} and the policy is now {{ claim.policy_status|lower }}{% endif %}. This claim keeps validating against the frozen snapshot above.</p>{% endif %}
-    <small>Frozen when the claim was created. Mirror updated {{ claim.mirror_updated_at }}.</small>
+    {% if snapshot_view.unmigrated %}<p class="constraint-note constraint-note--warning">An amount was never moved over from Polaris, the old policy system, so it is unknown. Amount checks fall back to the archived paper form, and the audit trail records the gap.</p>{% endif %}
+    {% endif %}
+    {% if mirror_diverged %}<p class="constraint-note constraint-note--warning">The policy has changed since this claim was created{% if claim.policy_status != 'ACTIVE' %} and the policy is now {{ claim.policy_status|lower }}{% endif %}. This claim still uses the frozen coverage above.</p>{% endif %}
+    <small>Frozen when the claim was created. Policy last updated {{ claim.mirror_updated_at|plain_time }}.</small>
   </div>
   <div class="survey-block survey-block--account">
     <h2>Reported account</h2>
     <p>{{ claim.summary }}</p>
-    <dl class="fact-grid fact-grid--compact"><div><dt>Created</dt><dd>{{ claim.created_at }}</dd></div><div><dt>Verified evidence</dt><dd>{{ claim.verified_count }} of {{ claim.evidence|length }}</dd></div></dl>
+    <dl class="fact-grid fact-grid--compact"><div><dt>Created</dt><dd>{{ claim.created_at|plain_time }}</dd></div><div><dt>Verified evidence</dt><dd>{{ claim.verified_count }} of {{ claim.evidence|length }}</dd></div></dl>
   </div>
 </section>
 
@@ -35,16 +41,15 @@
 
 {% if assistant_enabled %}
 <section class="assistant-panel" id="ask" aria-labelledby="assistant-title">
-  <div class="section-heading">
-    <div>
-      <h2 id="assistant-title">Ask about this claim <span class="assistant-tag">Preview</span></h2>
+  <details data-ask-panel{% if assistant_answer or assistant_error %} open{% endif %}>
+  <summary class="panel-summary"><h2 id="assistant-title">Ask about this claim <span class="assistant-tag">Preview</span></h2></summary>
+  <div class="panel-body">
       <p>Read-only. It answers from this claim's record, frozen coverage and policy wording, cites what it used, and cannot change the claim. It never recommends approving or denying; that stays with the adjuster.</p>
-    </div>
-  </div>
   <form class="assistant-form" action="/claims/{{ claim.claim_number }}/ask#ask" method="post" data-progressive-form>
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <div class="field field--grow"><label for="assistant-question">Question</label><input id="assistant-question" name="question" required maxlength="500" value="{{ assistant_answer.question if assistant_answer else '' }}" placeholder="What does the evidence say about when the damage happened?"><small>Names, addresses, legacy case references, email addresses and phone numbers are removed before anything is sent to a model. Questions and answers are not stored.</small></div>
+    <div class="field field--grow"><label for="assistant-question">Question</label><input id="assistant-question" name="question" required maxlength="500" value="{{ assistant_answer.question if assistant_answer else '' }}" placeholder="What does the evidence say about when the damage happened?" aria-describedby="assistant-question-note"></div>
     <button type="submit" class="button button--secondary">Ask</button>
+    <small id="assistant-question-note" class="assistant-form__note">Names, addresses, legacy case references, email addresses and phone numbers are removed before anything is sent to a model. Questions and answers are not stored.</small>
   </form>
   {% if assistant_error %}<p class="constraint-note constraint-note--warning">{{ assistant_error }}</p>{% endif %}
   {% if assistant_answer %}
@@ -67,6 +72,8 @@
     <p class="assistant-meta">Answered by {{ assistant_answer.provider }} / {{ assistant_answer.model }}{% if assistant_answer.prompt_version %} · prompt {{ assistant_answer.prompt_version }}{% endif %}{% if assistant_answer.fallback_reason %}. {{ assistant_answer.fallback_reason }}{% endif %}</p>
   </article>
   {% endif %}
+  </div>
+  </details>
 </section>
 {% endif %}
 
@@ -120,7 +127,7 @@
     <article class="evidence-entry">
       <header><div><a id="{{ item.evidence_number }}" href="#{{ item.evidence_number }}"><code>{{ item.evidence_number }}</code></a><h3>{{ item.title }}</h3></div><span class="status status--{{ item.status|lower }}">{{ item.status|title }}</span></header>
       <pre>{{ item.body }}</pre>
-      <dl><div><dt>Source</dt><dd>{{ item.source }}</dd></div><div><dt>Category</dt><dd>{{ item.category|replace('_', ' ')|title }}</dd></div><div><dt>Checksum</dt><dd>{% if item.sha256 %}<code>{{ item.sha256[:16] }}…</code>{% else %}<span class="unmigrated-mark" title="Migrated from AS400 before the checksum backfill paused">Awaiting backfill</span>{% endif %}</dd></div><div><dt>Added by</dt><dd>{{ item.added_name }}, {{ item.created_at }}</dd></div>{% if item.verified_name %}<div><dt>Reviewed by</dt><dd>{{ item.verified_name }}, {{ item.verified_at }}</dd></div>{% endif %}</dl>
+      <dl><div><dt>Source</dt><dd>{{ item.source }}</dd></div><div><dt>Category</dt><dd>{{ item.category|replace('_', ' ')|title }}</dd></div><div><dt>Checksum</dt><dd>{% if item.sha256 %}<code>{{ item.sha256[:16] }}…</code>{% else %}<span class="unmigrated-mark" title="Migrated from AS400 before the checksum backfill paused">Awaiting backfill</span>{% endif %}</dd></div><div><dt>Added by</dt><dd>{{ item.added_name }}, {{ item.created_at|plain_time }}</dd></div>{% if item.verified_name %}<div><dt>Reviewed by</dt><dd>{{ item.verified_name }}, {{ item.verified_at|plain_time }}</dd></div>{% endif %}</dl>
       {% if 'verify_evidence' in permissions and item.status == 'RECEIVED' %}
       <form class="review-form" action="/evidence/{{ item.evidence_number }}/review" method="post" data-progressive-form>
         <input type="hidden" name="csrf" value="{{ csrf_token }}">
@@ -139,7 +146,7 @@
 <section class="timeline-section" aria-labelledby="timeline-title">
   <h2 id="timeline-title">Claim timeline</h2>
   <ol class="timeline">
-    {% for event in claim.events %}<li><time datetime="{{ event.created_at }}">{{ event.created_at }}</time><strong>{{ event.event_type|replace('_', ' ')|title }}</strong><p>{{ event.note }}</p><span>{{ event.actor_name }}, {{ event.actor_title }}</span></li>{% endfor %}
+    {% for event in claim.events %}<li><time datetime="{{ event.created_at }}">{{ event.created_at|plain_time }}</time><strong>{{ event.event_type|replace('_', ' ')|title }}</strong><p>{{ event.note }}</p><span>{{ event.actor_name }}, {{ event.actor_title }}</span></li>{% endfor %}
   </ol>
 </section>
 {% endblock %}

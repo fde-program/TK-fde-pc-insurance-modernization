@@ -92,7 +92,7 @@ def test_extract_0043_updates_cancels_inserts_and_quarantines(app, client):
 
     choose_role(client, "eli.brooks")
     page = client.get("/claims/JVM-CL-260016")
-    assert "The live mirror has moved since first notice" in page.text
+    assert "The policy has changed since this claim was created" in page.text
     assert "now cancelled" in page.text
 
     # New first notices against the cancelled policy are refused.

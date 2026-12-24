@@ -8,7 +8,7 @@
 {% if policy.status != 'ACTIVE' %}<div class="notice notice--error" role="note">Polaris marks this policy {{ policy.status|lower }}. New first notices are rejected; claims already frozen against it continue under their snapshots.</div>{% endif %}
 <section class="record-grid">
   <div class="record-sheet">
-    <h2>Coverage on the mirror</h2>
+    <h2>Current coverage</h2>
     {% set view = policy.coverage|coverage %}
     <dl class="fact-grid">
       {% for line in view.lines %}
@@ -17,8 +17,8 @@
       {% for line in view.deductibles %}
       <div><dt>{{ line.label }}</dt><dd>{% if line.amount_usd is none %}<span class="unmigrated-mark">Not migrated</span>{% else %}{{ line.amount_usd|money }}{% endif %}</dd></div>
       {% endfor %}
-      <div><dt>Policy term</dt><dd>{{ policy.effective_date }} to {{ policy.expiry_date }}</dd></div>
-      <div><dt>Mirror refreshed</dt><dd>{{ policy.mirror_updated_at }}</dd></div>
+      <div><dt>Policy term</dt><dd>{{ policy.effective_date|plain_date }} to {{ policy.expiry_date|plain_date }}</dd></div>
+      <div><dt>Last updated</dt><dd>{{ policy.mirror_updated_at|plain_time }}</dd></div>
     </dl>
     <p class="constraint-note">Inherited constraint: this row is a read-only nightly Polaris mirror fed by sequenced extracts. A new claim freezes this coverage JSON so later mirror changes do not rewrite loss-date evidence.</p>
   </div>

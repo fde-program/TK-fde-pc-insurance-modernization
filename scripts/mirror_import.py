@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from app.config import Settings
+from app.db import initialize
 from app.legacy.polaris import import_extract
 
 
@@ -25,6 +26,7 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = Settings.from_env()
+    initialize(settings.database_path)  # adds any table that is new since the file was made
     result = import_extract(settings.database_path, args.extract)
 
     print(f"extract   : {result.extract_file} (sequence {result.sequence})")

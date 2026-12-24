@@ -33,6 +33,16 @@ CREATE TABLE IF NOT EXISTS policies (
     mirror_updated_at TEXT NOT NULL
 );
 
+-- A policyholder's name and address before an extract changed them. Claim text still holds the old
+-- ones, so they are hidden from every model too. Never shown or used for anything else.
+CREATE TABLE IF NOT EXISTS policy_former_details (
+    policy_id INTEGER NOT NULL REFERENCES policies(id),
+    holder_name TEXT NOT NULL,
+    property_address TEXT NOT NULL,
+    replaced_at TEXT NOT NULL,
+    PRIMARY KEY (policy_id, holder_name, property_address)
+);
+
 CREATE TABLE IF NOT EXISTS claims (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     claim_number TEXT NOT NULL UNIQUE,
@@ -98,6 +108,53 @@ CREATE TABLE IF NOT EXISTS fnol_submissions (
     conflict_count INTEGER NOT NULL DEFAULT 0,
     first_received_at TEXT NOT NULL,
     last_received_at TEXT NOT NULL
+);
+
+-- The partner name exactly as the bridge sent it (reportedBy). Shown to staff, never to a model.
+CREATE TABLE IF NOT EXISTS fnol_sources (
+    submission_id TEXT PRIMARY KEY REFERENCES fnol_submissions(submission_id),
+    reported_by TEXT NOT NULL
+);
+
+-- One row per run of the next-step assistant, and one per lookup it made (ADR 0009). Record
+-- numbers, results and timings only: never claim text, search words, the draft or names.
+CREATE TABLE IF NOT EXISTS assistant_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_number TEXT NOT NULL UNIQUE,
+    claim_id INTEGER NOT NULL REFERENCES claims(id),
+    actor_id TEXT NOT NULL REFERENCES actors(id),
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    engine TEXT NOT NULL DEFAULT '',
+    ended TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    ai_calls INTEGER NOT NULL DEFAULT 0,
+    tokens INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS assistant_run_steps (
+    run_number TEXT NOT NULL REFERENCES assistant_runs(run_number),
+    step_order INTEGER NOT NULL,
+    lookup TEXT NOT NULL,
+    result TEXT NOT NULL,
+    records_json TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    PRIMARY KEY (run_number, step_order)
+);
+
+-- Requests an adjuster approved: the assistant's only memory, kept per claim.
+CREATE TABLE IF NOT EXISTS claim_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_id INTEGER NOT NULL REFERENCES claims(id),
+    kind TEXT NOT NULL,
+    item TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    approved_text TEXT NOT NULL,
+    approved_by TEXT NOT NULL REFERENCES actors(id),
+    approved_at TEXT NOT NULL,
+    run_number TEXT NOT NULL REFERENCES assistant_runs(run_number),
+    draft_id TEXT NOT NULL UNIQUE
 );
 
 CREATE TABLE IF NOT EXISTS mirror_extracts (

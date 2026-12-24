@@ -9,6 +9,9 @@ dependencies = [
   "boto3>=1.39",
   "fastapi>=0.115,<1",
   "jinja2>=3.1,<4",
+  # langchain.mcp is in beta, so the version is exact (ADR 0009). Only request_agent.py uses it.
+  "langchain[mcp]==1.6.0",
+  "langchain-anthropic>=1.9,<2",
   "python-multipart>=0.0.18,<1",
   "uvicorn[standard]>=0.34,<1",
 ]

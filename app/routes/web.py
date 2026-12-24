@@ -15,9 +15,14 @@ from app.auth import (
     verify_csrf,
 )
 from app.domain import ClaimStatus, DomainError, EvidenceStatus, Permission
-from app.legacy.coverage import coverage_view
-from app.modernization.claim_context import Redactor
+from app.legacy.coverage import UnknownCoverageShape, coverage_view
+from app.modernization.claim_context import redactor_for
+from app.modernization.claim_tools import LOOKUPS
+from app.modernization.missing_items import claim_origin, find_missing
 from app.modernization.policy_search import PolicySearchResult
+from app.modernization.request_agent import REASONS
+from app.modernization.request_draft import with_draft
+from app.modernization.request_memory import already_asked
 from app.routes.context import page_context
 
 router = APIRouter()
@@ -29,10 +34,16 @@ def templates(request: Request):
 
 def redirect(path: str, *, notice: str = "", error: str = "") -> RedirectResponse:
     if notice:
-        path = f"{path}?notice={quote(notice)}"
+        path = path + "?notice=" + quote(notice)
     if error:
-        path = f"{path}?error={quote(error)}"
+        path = path + "?error=" + quote(error)
     return RedirectResponse(path, status_code=status.HTTP_303_SEE_OTHER)
+
+
+def claim_page(claim_number: str) -> str:
+    """This claim's page. The number can come from the address bar, so it is always escaped."""
+
+    return "/claims/" + quote(claim_number, safe="")
 
 
 @router.get("/welcome", response_class=HTMLResponse)
@@ -164,7 +175,7 @@ def create_claim(
         )
     except DomainError as exc:
         return redirect("/claims/new", error=str(exc))
-    return redirect(f"/claims/{claim_number}", notice="First notice recorded.")
+    return redirect(claim_page(claim_number), notice="First notice recorded.")
 
 
 @router.get("/claims/{claim_number}", response_class=HTMLResponse)
@@ -223,6 +234,74 @@ def search_claim_policy(
     return _render_claim(request, claim_number, policy_result=_search_policy(request, claim, query))
 
 
+@router.post("/claims/{claim_number}/next-step", response_class=HTMLResponse)
+def prepare_next_step(request: Request, claim_number: str, csrf: str = Form(...)):
+    """Look this claim up and show a draft note. Changes nothing on the claim.
+
+    The run is saved, without content. The draft is shown once and never stored or logged.
+    """
+
+    actor = require_permission(request, Permission.PREPARE_REQUEST)
+    verify_csrf(request.app.state.settings.session_secret, actor.id, csrf)
+    claim = request.app.state.repositories.get_claim(claim_number)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    needs_note = find_missing(claim).next_item is not None
+    repositories = request.app.state.repositories
+    draft_id = ""
+
+    def work(number: str):
+        nonlocal draft_id
+        result = request.app.state.request_agent.run(
+            claim_number, actor_id=actor.id, needs_note=needs_note, run_id=number
+        )
+        # Read again: someone may have changed the claim while the assistant was reading.
+        latest = repositories.get_claim(claim_number)
+        requests = repositories.list_claim_requests(claim_number)
+        draft_id = request.app.state.request_service.draft_token(
+            actor=actor, run_number=number, claim=latest, requests=requests
+        )
+        return with_draft(result, latest, requests)
+
+    run_number, result = request.app.state.assistant_runs.record(
+        actor=actor, claim_number=claim_number, work=work
+    )
+    return _render_claim(
+        request, claim_number, run_number=run_number, run_result=result, draft_id=draft_id
+    )
+
+
+@router.post("/claims/{claim_number}/requests")
+def approve_request(
+    request: Request,
+    claim_number: str,
+    csrf: str = Form(...),
+    run_number: str = Form(...),
+    draft_id: str = Form(...),
+    recipient: str = Form(""),
+    text: str = Form(""),
+):
+    """The adjuster approves a note. It is saved, never sent, and the status doesn't change."""
+
+    actor = require_permission(request, Permission.APPROVE_REQUEST)
+    verify_csrf(request.app.state.settings.session_secret, actor.id, csrf)
+    try:
+        saved = request.app.state.request_service.approve(
+            actor=actor,
+            claim_number=claim_number,
+            run_number=run_number,
+            draft_id=draft_id,
+            recipient=recipient,
+            text=text,
+        )
+    except DomainError as exc:
+        return redirect(claim_page(claim_number), error=str(exc))
+    notice = "Approved. Not sent: copy it into your usual channel."
+    if not saved:
+        notice = "This draft was already approved, so it was saved once. Not sent."
+    return redirect(claim_page(claim_number), notice=notice)
+
+
 def _loss_date(claim) -> date | None:
     try:
         return date.fromisoformat(claim["incident_date"])
@@ -237,21 +316,21 @@ def _search_policy(request: Request, claim, query: str | None = None) -> PolicyS
         return PolicySearchResult(status="no_document")
     if query is None:
         return search.context(claim["policy_number"], loss_date)
-    redact = Redactor(
-        holder_name=claim.get("holder_name") or "",
-        property_address=claim.get("property_address") or "",
-    )
-    return search.search(claim["policy_number"], loss_date, query, redact=redact)
+    return search.search(claim["policy_number"], loss_date, query, redact=redactor_for(claim))
 
 
 def _render_claim(request: Request, claim_number: str, **extra):
     claim = request.app.state.repositories.get_claim(claim_number)
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found.")
+    requests = request.app.state.repositories.list_claim_requests(claim_number)
     policy_result = extra.get("policy_result") or _search_policy(request, claim)
     current = ClaimStatus(claim["status"])
     transitions = [item.value for item in request.app.state.allowed_transitions[current]]
-    snapshot_view = coverage_view(claim["coverage_snapshot"])
+    try:
+        snapshot_view = coverage_view(claim["coverage_snapshot"])
+    except UnknownCoverageShape:
+        snapshot_view = None  # The page says the amounts are unknown.
     mirror_diverged = (
         claim["policy_status"] != "ACTIVE"
         or json.loads(claim["policy_coverage_json"]) != claim["coverage_snapshot"]
@@ -264,6 +343,15 @@ def _render_claim(request: Request, claim_number: str, **extra):
             title=claim_number,
             claim=claim,
             snapshot_view=snapshot_view,
+            missing=find_missing(claim),
+            origin=claim_origin(claim),
+            run_result=extra.get("run_result"),
+            run_number=extra.get("run_number", ""),
+            draft_id=extra.get("draft_id", ""),
+            asked_for=already_asked(claim, requests),
+            assistant_runs=request.app.state.repositories.list_assistant_runs(claim_number),
+            lookups=LOOKUPS,
+            run_reasons=REASONS,
             mirror_diverged=mirror_diverged,
             transitions=transitions,
             evidence_statuses=[EvidenceStatus.VERIFIED.value, EvidenceStatus.REJECTED.value],
@@ -298,8 +386,8 @@ def add_evidence(
             body=body,
         )
     except DomainError as exc:
-        return redirect(f"/claims/{claim_number}", error=str(exc))
-    return redirect(f"/claims/{claim_number}", notice="Evidence record added.")
+        return redirect(claim_page(claim_number), error=str(exc))
+    return redirect(claim_page(claim_number), notice="Evidence record added.")
 
 
 @router.post("/evidence/{evidence_number}/review")
@@ -321,9 +409,9 @@ def review_evidence(
         )
     except (DomainError, ValueError) as exc:
         evidence = request.app.state.repositories.get_evidence(evidence_number)
-        target = f"/claims/{evidence['claim_number']}" if evidence else "/claims"
+        target = claim_page(evidence["claim_number"]) if evidence else "/claims"
         return redirect(target, error=str(exc))
-    return redirect(f"/claims/{claim_number}", notice="Evidence review recorded.")
+    return redirect(claim_page(claim_number), notice="Evidence review recorded.")
 
 
 @router.post("/claims/{claim_number}/transition")
@@ -344,8 +432,8 @@ def transition_claim(
             note=note,
         )
     except (DomainError, ValueError) as exc:
-        return redirect(f"/claims/{claim_number}", error=str(exc))
-    return redirect(f"/claims/{claim_number}", notice="Claim state updated.")
+        return redirect(claim_page(claim_number), error=str(exc))
+    return redirect(claim_page(claim_number), notice="Claim state updated.")
 
 
 @router.post("/claims/{claim_number}/decision")
@@ -368,8 +456,8 @@ def decide_claim(
             approved_amount=approved_amount,
         )
     except (DomainError, ValueError) as exc:
-        return redirect(f"/claims/{claim_number}", error=str(exc))
-    return redirect(f"/claims/{claim_number}", notice="Human decision recorded.")
+        return redirect(claim_page(claim_number), error=str(exc))
+    return redirect(claim_page(claim_number), notice="Human decision recorded.")
 
 
 @router.get("/system", response_class=HTMLResponse)
