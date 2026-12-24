@@ -248,7 +248,7 @@ Next time, what's missing is worked out fresh. If the same item was already aske
 ## 7. The page
 
 - What's missing and the draft sit side by side and use the full width. They stack on a small screen.
-- The next item is the most prominent thing in the panel. "What it looked at" and "Already asked for" are below it.
+- The panel comes first on the claim page, above the coverage, and the button sits right under the next item. Policy search and "Ask about this claim" start closed. Dates are written in plain words. "What it looked at" and "Already asked for" are below it.
 - Preparing is `POST /claims/<n>/next-step`. Approving is `POST /claims/<n>/requests`. Both check the form token, as today, and both are for adjusters only (new permissions `prepare_request` and `approve_request`). Discard just goes back to the claim.
 
 ## How we'll know it works

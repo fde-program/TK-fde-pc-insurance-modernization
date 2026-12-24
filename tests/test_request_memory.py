@@ -43,7 +43,7 @@ def test_a_repeat_is_a_reminder_with_the_first_date(client, app):
     approve(client, CLAIM)  # a second request doesn't move the first date
     page = prepare(client, claim=CLAIM).text
     assert "data-reminder" in page
-    assert "It was first asked for on 2026-12-20." in page
+    assert "It was first asked for on Dec 20, 2026." in page
     assert "This is a reminder. We first asked for this on December 20, 2026." in page
 
 

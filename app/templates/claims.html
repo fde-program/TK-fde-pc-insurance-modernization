@@ -17,7 +17,7 @@
   <tr>
     <td data-label="Claim"><a href="/claims/{{ claim.claim_number }}"><code>{{ claim.claim_number }}</code></a><span><code>{{ claim.policy_number }}</code></span></td>
     <td data-label="Policyholder">{{ claim.holder_name }}</td>
-    <td data-label="Loss">{{ claim.loss_type }}<span>{{ claim.incident_date }}</span></td>
+    <td data-label="Loss">{{ claim.loss_type }}<span>{{ claim.incident_date|plain_date }}</span></td>
     <td data-label="Evidence">{{ claim.verified_count or 0 }} verified of {{ claim.evidence_count }}</td>
     <td data-label="Assigned">{{ claim.assigned_name }}</td>
     <td data-label="Status"><span class="status status--{{ claim.status|lower }}">{{ claim.status|replace('_', ' ')|title }}</span></td>

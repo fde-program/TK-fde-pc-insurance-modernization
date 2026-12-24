@@ -29,18 +29,18 @@
     {% else %}
     <p class="next-step__clear" data-missing-state="{{ missing.state.value }}">{{ missing.headline }}</p>
     {% endif %}
-    {% if missing.later or missing.team_items %}
-    <ul class="next-step__later">
-      {% for item in missing.later %}<li data-later-item="{{ item.code }}"><strong>After that: {{ item.title }}</strong> {{ item.why }} <strong>Who acts:</strong> {{ item.who.value }}. {{ sources(item) }}</li>{% endfor %}
-      {% for item in missing.team_items %}<li data-team-item="{{ item.code }}"><strong>For our team: {{ item.title }}</strong> {{ item.why }} {{ sources(item) }}</li>{% endfor %}
-    </ul>
-    {% endif %}
     {% if missing.next_item and 'prepare_request' in permissions %}
     <form class="next-step__prepare" action="/claims/{{ claim.claim_number }}/next-step#next-step" method="post" data-progressive-form>
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
       <button type="submit" class="button button--{{ 'secondary' if run_result else 'primary' }}">{{ 'Prepare it again' if run_result else 'Prepare the next step' }}</button>
       <small>The assistant reads this claim. It changes nothing and sends nothing.</small>
     </form>
+    {% endif %}
+    {% if missing.later or missing.team_items %}
+    <ul class="next-step__later">
+      {% for item in missing.later %}<li data-later-item="{{ item.code }}"><strong>After that: {{ item.title }}</strong> {{ item.why }} <strong>Who acts:</strong> {{ item.who.value }}. {{ sources(item) }}</li>{% endfor %}
+      {% for item in missing.team_items %}<li data-team-item="{{ item.code }}"><strong>For our team: {{ item.title }}</strong> {{ item.why }} {{ sources(item) }}</li>{% endfor %}
+    </ul>
     {% endif %}
   </div>
   <div class="next-step__side">
@@ -68,7 +68,7 @@
         <input type="hidden" name="run_number" value="{{ run_number }}">
         <input type="hidden" name="draft_id" value="{{ draft_id }}">
         <h3>{{ 'Request' if draft.kind == 'request' else 'Internal note' }} <span class="assistant-tag">Draft, not sent</span></h3>
-        {% if draft.first_asked_on %}<p class="constraint-note constraint-note--warning" data-reminder><strong>This is a reminder.</strong> It was first asked for on {{ draft.first_asked_on }}. The app doesn't know whether that request was sent, so check first.</p>{% endif %}
+        {% if draft.first_asked_on %}<p class="constraint-note constraint-note--warning" data-reminder><strong>This is a reminder.</strong> It was first asked for on {{ draft.first_asked_on|string|plain_date }}. The app doesn't know whether that request was sent, so check first.</p>{% endif %}
         {% if draft.kind == 'request' %}
         <fieldset class="draft__who">
           <legend>Who is this request for?</legend>
@@ -111,7 +111,7 @@
     <ul>
       {% for item in asked_for %}
       <li data-asked-for>
-        <p><strong>{{ item.what }}</strong>, on {{ item.approved_at[:10] }}. For: {{ item.recipient }}.</p>
+        <p><strong>{{ item.what }}</strong>, on {{ item.approved_at|plain_date }}. For: {{ item.recipient }}.</p>
         <p>Approved by {{ item.approved_by }}. Not sent: copy it into your usual channel.</p>
         <p data-since>{% if item.since %}Evidence added since: {% for id, status in item.since %}{{ record(id) }} ({{ status }}){% if not loop.last %}, {% endif %}{% endfor %}. Check whether it is what we asked for.{% else %}Nothing has arrived since.{% endif %}</p>
         <details><summary>Show the approved text</summary><pre>{{ item.text }}</pre><button type="button" class="button button--secondary" data-copy-previous hidden>Copy</button></details>
@@ -127,7 +127,7 @@
     <summary>Earlier runs ({{ earlier|length }})</summary>
     <ul>
       {% for run in earlier %}
-      <li><details data-saved-run="{{ run.run_number }}"><summary><code>{{ run.run_number }}</code> {{ run.actor_name }}, {{ run.started_at }}. {{ ended_labels.get(run.ended, run.ended) }}</summary>
+      <li><details data-saved-run="{{ run.run_number }}"><summary><code>{{ run.run_number }}</code> {{ run.actor_name }}, {{ run.started_at|plain_time }}. {{ ended_labels.get(run.ended, run.ended) }}</summary>
         {{ looked_at(run.steps) }}
         <p class="run-meta">{% if run.engine == 'standard' %}Without the AI{% elif run.engine %}{{ run.engine }}{% else %}No model recorded{% endif %}{% if run.reason %}: {{ run_reasons.get(run.reason, run.reason) }}{% endif %}. {{ run.ai_calls }} AI call{{ '' if run.ai_calls == 1 else 's' }}, {{ '%.1f'|format(run.duration_ms / 1000) }} seconds.</p>
       </details></li>

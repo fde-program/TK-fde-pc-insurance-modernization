@@ -19,7 +19,7 @@ Overnight partner claims are harder. No person is recorded as reporting them, an
 | Dana Whitfield | It never gives itself more access than it started with. | Five read-only lookups on one claim, fixed before it starts |
 | Dana Whitfield | "I want to be able to see what it looked at." | A list on the page, written by the app as each lookup runs, and saved |
 | Kwame Asante (AI platform) | There is no list of documents by type of loss. Record the assumption and carry on. | Two verified records for every type of loss |
-| Week 2 demo feedback | Use the page width, less scrolling. | What's missing and who reported it sit side by side, and so do the draft and what it looked at |
+| Week 2 demo feedback | Use the page width, less scrolling. | What's missing comes first on the claim page, beside who reported it. The draft sits beside what it looked at. Policy search and "Ask about this claim" start closed |
 
 ## Goals
 

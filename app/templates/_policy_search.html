@@ -3,17 +3,16 @@
 <div class="passage-text">{% for line in lines %}<p>{% if line.prefix %}<span class="passage-prefix">{{ line.prefix }}</span> {% endif %}{% for s in line.segments %}{% if s.strong %}<strong>{% endif %}{% if s.mark %}<mark>{{ s.text }}</mark>{% else %}{{ s.text }}{% endif %}{% if s.strong %}</strong>{% endif %}{% endfor %}</p>{% endfor %}</div>
 {%- endmacro %}
 <section class="policy-search" id="policy" aria-labelledby="policy-search-title" data-policy-search>
-  <div class="section-heading">
-    <div>
-      <h2 id="policy-search-title">Search this claim's policy</h2>
-      <p>Searches only the wording of <code>{{ claim.policy_number }}</code> that was in force on the loss date, {{ claim.incident_date }}. Passages are quoted exactly as the policy document says them; matching words are highlighted. Searching changes nothing.</p>
-    </div>
-  </div>
+  <details data-policy-panel{% if policy.query or policy_search_error or policy.status == 'no_document' %} open{% endif %}>
+  <summary class="panel-summary"><h2 id="policy-search-title">Search this claim's policy</h2></summary>
+  <div class="panel-body">
+      <p>Searches only the wording of <code>{{ claim.policy_number }}</code> that was in force on the loss date, {{ claim.incident_date|plain_date }}. Passages are quoted exactly as the policy document says them; matching words are highlighted. Searching changes nothing.</p>
   {% if policy.document %}
   <form class="assistant-form" action="/claims/{{ claim.claim_number }}/policy-search#policy" method="post" data-progressive-form data-background-search>
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <div class="field field--grow"><label for="policy-query">What are you looking for?</label><input id="policy-query" name="query" required maxlength="300" value="{{ policy.query }}" placeholder="A tree branch fell on the garage"><small>Names, addresses, legacy case references, email addresses and phone numbers are removed before searching. Searches are not stored.</small></div>
+    <div class="field field--grow"><label for="policy-query">What are you looking for?</label><input id="policy-query" name="query" required maxlength="300" value="{{ policy.query }}" placeholder="A tree branch fell on the garage" aria-describedby="policy-query-note"></div>
     <button type="submit" class="button button--secondary">Search</button>
+    <small id="policy-query-note" class="assistant-form__note">Names, addresses, legacy case references, email addresses and phone numbers are removed before searching. Searches are not stored.</small>
   </form>
   <p class="policy-doc" data-policy-document>Policy document <code>{{ policy.document.doc_id }}</code>, in force from {{ policy.document.effective_from.strftime('%m/%d/%Y') }}{% if policy.document.replaces %}, amending <code>{{ policy.document.replaces }}</code>{% endif %}.</p>
   {% endif %}
@@ -32,12 +31,16 @@
   <ol class="policy-results" aria-label="Matching passages">
     {% for hit in policy.hits %}
     <li class="policy-hit" data-passage-id="{{ hit.passage.passage_id }}">
+      <div class="policy-hit__about">
       <p class="policy-hit__label policy-hit__head"><strong>{{ hit.passage.label }}</strong>{% if hit.strength_label %} <span class="match-mark match-mark--{{ hit.strength }}" data-strength="{{ hit.strength }}">{{ hit.strength_label }}</span>{% endif %}</p>
       {% if hit.weak_note %}<p class="policy-hit__weak" data-weak-note>{{ hit.weak_note }}</p>{% endif %}
       <p class="policy-hit__source"><code>{{ hit.passage.doc_id }}</code>, in force from {{ policy.document.effective_from.strftime('%m/%d/%Y') }}</p>
+      <p class="policy-hit__meta" data-found-by="{{ hit.method }}">{{ hit.found_by }}{% if hit.moved_note %} · <span data-moved="{{ hit.moved }}">{{ hit.moved_note }}</span>{% endif %}</p>
+      </div>
+      <div class="policy-hit__wording">
       {{ passage_text(hit.lines) }}
       {% if hit.passage.note %}<p class="policy-hit__note">Changes the main form, in the endorsement's words: “{{ hit.passage.note }}”</p>{% endif %}
-      <p class="policy-hit__meta" data-found-by="{{ hit.method }}">{{ hit.found_by }}{% if hit.moved_note %} · <span data-moved="{{ hit.moved }}">{{ hit.moved_note }}</span>{% endif %}</p>
+      </div>
     </li>
     {% endfor %}
   </ol>
@@ -50,7 +53,7 @@
       <li><strong>{{ form }}</strong>
         <ul>
           {% for passage in policy.passages if passage.form == form %}
-          <li><details id="{{ passage.anchor }}"><summary>{{ passage.label }}</summary>{{ passage_text(passage.lines) }}</details></li>
+          <li><details id="{{ passage.anchor }}"><summary>{{ passage.section or 'Full wording' }}</summary>{{ passage_text(passage.lines) }}</details></li>
           {% endfor %}
         </ul>
       </li>
@@ -64,4 +67,6 @@
     {% endif %}
   </div>
   {% endif %}
+  </div>
+  </details>
 </section>

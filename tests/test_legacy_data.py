@@ -55,7 +55,7 @@ def test_premigration_claim_renders_generation_one_snapshot(client):
     choose_role(client, "eli.brooks")
     page = client.get("/claims/JVM-CL-250871")
     assert page.status_code == 200
-    assert "AS400 generation 1" in page.text
+    assert "Older AS400 format" in page.text
     assert "$338,000" in page.text
     assert "Awaiting backfill" in page.text
     assert "AS400-771203" in page.text
@@ -66,7 +66,7 @@ def test_sentinel_claim_shows_unmigrated_limits_and_sentinel_case_ref(client):
     page = client.get("/claims/JVM-CL-250902")
     assert "Not migrated" in page.text
     assert "AS400-000000" in page.text
-    assert "never left Polaris" in page.text
+    assert "never moved over from Polaris" in page.text
 
 
 def test_expired_policy_blocks_new_notices_but_keeps_history(client):

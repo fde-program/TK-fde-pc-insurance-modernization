@@ -43,7 +43,7 @@ The AI wrote `[policyholder]`. The app filled in the name afterwards.
 
 **Scene 1b**, the reminder:
 
-> **This is a reminder.** It was first asked for on 2026-12-23. The app doesn't know whether that request was sent, so check first.
+> **This is a reminder.** It was first asked for on Dec 23, 2026. The app doesn't know whether that request was sent, so check first.
 >
 > […] We first asked for this on December 23, 2026, and to move the claim forward we still need two documents or photos […]
 

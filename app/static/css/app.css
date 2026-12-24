@@ -444,8 +444,10 @@ details summary { cursor: pointer; font-weight: 700; }
   font-weight: 600;
   vertical-align: middle;
 }
-.assistant-form { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: end; }
-.assistant-form .field { flex: 1 1 22rem; }
+.assistant-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-xs) var(--space-sm); align-items: end; }
+.assistant-form .button { min-height: 3.125rem; min-width: 6rem; }
+.assistant-form input { min-height: 3.125rem; }
+.assistant-form__note { grid-column: 1 / -1; color: var(--color-muted); }
 .assistant-answer {
   display: grid;
   gap: var(--space-sm);
@@ -486,13 +488,15 @@ details summary { cursor: pointer; font-weight: 700; }
 .policy-results { display: grid; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
 .policy-hit {
   display: grid;
-  gap: var(--space-2xs);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr);
+  gap: var(--space-sm) var(--space-xl);
   padding: var(--space-md);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-control);
   background: var(--color-paper);
 }
 .policy-hit p { margin: 0; }
+.policy-hit__about, .policy-hit__wording { display: grid; align-content: start; gap: var(--space-xs); min-width: 0; }
 .policy-hit__source, .policy-hit__meta { font-size: var(--text-xs); color: var(--color-muted); }
 .policy-hit__note { font-size: var(--text-sm); color: var(--color-ink-2); }
 .policy-hit__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
@@ -504,11 +508,15 @@ details summary { cursor: pointer; font-weight: 700; }
 .passage-text p { margin: 0; }
 .passage-prefix { color: var(--color-muted); }
 .passage-text mark { background: var(--color-warning-soft); color: inherit; padding-inline: 0.1em; }
-.policy-forms h3 { font-size: var(--text-sm); margin: 0 0 var(--space-2xs); }
-.policy-forms ul { margin: 0 0 var(--space-sm); padding-left: var(--space-md); }
-.policy-forms li { margin-block: var(--space-3xs); }
+.policy-forms h3 { font-size: var(--text-lg); margin: var(--space-sm) 0; }
+.policy-forms ul { margin: 0; padding: 0; list-style: none; }
+.policy-forms > ul { display: grid; gap: var(--space-md); }
+.policy-forms > ul + h3 { margin-top: var(--space-md); }
+.policy-forms ul ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: var(--space-xs); align-items: start; margin-top: var(--space-xs); }
+.policy-forms li li { min-width: 0; padding-inline: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper); }
+.policy-forms li li:has(details[open]) { grid-column: 1 / -1; }
 .policy-forms details { font-size: var(--text-sm); }
-.policy-forms summary { cursor: pointer; }
+.policy-forms summary { cursor: pointer; padding: var(--space-sm) 0; }
 .policy-forms details .passage-text { margin: var(--space-2xs) 0 var(--space-xs); }
 
 /* What's missing and who reported it (Week 3): side by side, using the full width. */
@@ -554,5 +562,16 @@ details summary { cursor: pointer; font-weight: 700; }
 .run-steps span { display: block; color: var(--color-ink-2); overflow-wrap: anywhere; }
 .run-meta { margin-top: var(--space-xs); color: var(--color-ink-2); font-size: var(--text-sm); }
 @media (max-width: 48rem) {
-  .next-step, .next-step__result { grid-template-columns: 1fr; }
+  .next-step, .next-step__result, .policy-hit, .assistant-form { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Sections that start closed, and links big enough to tap (44px). */
+.panel-summary { padding: var(--space-xs) 0; }
+.panel-summary h2 { display: inline; }
+.panel-body { display: grid; gap: var(--space-md); margin-top: var(--space-md); }
+.panel-body > * { min-width: 0; margin-top: 0; margin-bottom: 0; }
+.panel-body p { max-width: none; }
+.next-step__runs summary, .next-step__asked summary { padding: var(--space-sm) 0; }
+.breadcrumbs { align-items: center; }
+.breadcrumbs a { padding: var(--space-sm) 0; }
+.next-step + .claim-survey { margin-top: var(--space-xl); }
