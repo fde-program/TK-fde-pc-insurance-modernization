@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from pathlib import Path
 
 from app.config import FIXTURES_DIR
 from app.db import initialize, transaction
+
+logger = logging.getLogger(__name__)
 
 SEED_VERSION = "2026-10-31.1"
 MIRROR_GENERATED_AT = "2026-10-29T02:10:00Z"
@@ -287,18 +290,31 @@ TABLES_IN_DELETE_ORDER = (
     "claim_events",
     "evidence",
     "claims",
+    "policy_former_details",
     "policies",
     "actors",
 )
 
 
 def seed_database(path: Path, *, force: bool = False) -> None:
+    """Fill an empty database. One that holds anything is left alone unless ``force`` is set.
+
+    The app calls this on every start, so it must never clear approved requests, decisions or the
+    audit log. Only ``scripts.reset_db`` and tests pass ``force``.
+    """
+
     initialize(path)
     with transaction(path) as connection:
         existing = connection.execute(
             "SELECT value FROM app_meta WHERE key = 'seed_version'"
         ).fetchone()
-        if existing and existing["value"] == SEED_VERSION and not force:
+        in_use = existing or connection.execute("SELECT 1 FROM policies LIMIT 1").fetchone()
+        if in_use and not force:
+            if existing and existing["value"] != SEED_VERSION:
+                logger.warning(
+                    "The sample data is from an older version. Nothing was changed. To replace "
+                    "everything with new sample data, run: python -m scripts.reset_db"
+                )
             return
         for table in TABLES_IN_DELETE_ORDER:
             connection.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed internal names

@@ -16,7 +16,7 @@ from app.auth import (
 )
 from app.domain import ClaimStatus, DomainError, EvidenceStatus, Permission
 from app.legacy.coverage import coverage_view
-from app.modernization.claim_context import Redactor
+from app.modernization.claim_context import redactor_for
 from app.modernization.claim_tools import LOOKUPS
 from app.modernization.missing_items import claim_origin, find_missing
 from app.modernization.policy_search import PolicySearchResult
@@ -310,11 +310,7 @@ def _search_policy(request: Request, claim, query: str | None = None) -> PolicyS
         return PolicySearchResult(status="no_document")
     if query is None:
         return search.context(claim["policy_number"], loss_date)
-    redact = Redactor(
-        holder_name=claim.get("holder_name") or "",
-        property_address=claim.get("property_address") or "",
-    )
-    return search.search(claim["policy_number"], loss_date, query, redact=redact)
+    return search.search(claim["policy_number"], loss_date, query, redact=redactor_for(claim))
 
 
 def _render_claim(request: Request, claim_number: str, **extra):

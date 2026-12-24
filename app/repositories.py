@@ -150,6 +150,11 @@ class Repositories:
                 """,
                 (row["id"],),
             ).fetchall()
+            former = connection.execute(
+                "SELECT holder_name, property_address FROM policy_former_details "
+                "WHERE policy_id = ? ORDER BY rowid",
+                (row["policy_id"],),
+            ).fetchall()
             submission = connection.execute(
                 """
                 SELECT s.submission_id, s.conflict_count, src.reported_by
@@ -160,6 +165,8 @@ class Repositories:
                 (row["id"],),
             ).fetchone()
         claim = self._claim(row)
+        # For the redactor only: names and addresses this policy had before an extract changed them.
+        claim["former_details"] = [dict(item) for item in former]
         claim["partner_submission"] = dict(submission) if submission else None
         claim["evidence"] = [dict(item) for item in evidence]
         claim["events"] = [dict(item) for item in events]

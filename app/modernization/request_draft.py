@@ -24,7 +24,7 @@ from app.modernization.claim_assistant import (
     _figure_key,
     gives_decision_advice,
 )
-from app.modernization.claim_context import EMAIL_RE, PHONE_RE, REDACTED_NAME, Redactor
+from app.modernization.claim_context import EMAIL_RE, PHONE_RE, REDACTED_NAME, redactor_for
 from app.modernization.claim_tools import LOOKUPS
 from app.modernization.missing_items import (
     COUNT_WORDS,
@@ -151,7 +151,7 @@ def standard_draft(
             lines.insert(0, f"Reminder: we first asked for this check on {first_day}.")
         text = "\n\n".join(lines)
     else:
-        redact = _redactor(claim)
+        redact = redactor_for(claim)
         loss = redact(claim["loss_type"]).strip().lower() or "loss"
         held = _held_categories(claim)
         examples = [text for key, text in _EXAMPLES.items() if key not in held]
@@ -447,13 +447,6 @@ def _records_cited(note: NextStepNote) -> tuple[str, ...]:
 def _system_names(claim: Mapping[str, Any], origin: Origin) -> tuple[str, ...]:
     creator = claim.get("created_by_name") if claim.get("created_by_kind") != "person" else None
     return tuple(name for name in (creator, origin.partner) if name)
-
-
-def _redactor(claim: Mapping[str, Any]) -> Redactor:
-    return Redactor(
-        holder_name=claim.get("holder_name") or "",
-        property_address=claim.get("property_address") or "",
-    )
 
 
 def with_draft(

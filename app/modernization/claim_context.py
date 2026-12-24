@@ -19,9 +19,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from app.legacy.coverage import CoverageView, UnknownCoverageShape, coverage_view
 from app.modernization.policy_documents import PolicyDocument, document_for_loss
@@ -125,13 +126,30 @@ class ClaimPacket:
 class Redactor:
     """Scrubs values the model must never see from free text."""
 
-    def __init__(self, *, holder_name: str, property_address: str) -> None:
+    def __init__(
+        self,
+        *,
+        holder_name: str,
+        property_address: str,
+        former: Sequence[tuple[str, str]] = (),
+    ) -> None:
+        """``former`` holds earlier (name, address) pairs, hidden just like the current ones."""
+
         self._exact: list[tuple[str, str]] = []
+        known = [(holder_name, property_address), *former]
+        for _, address in known:
+            self._add_address(address)
+        for name, _ in known:
+            self._add_name(name)
+
+    def _add_address(self, property_address: str) -> None:
         if property_address:
             self._exact.append((property_address, REDACTED_ADDRESS))
             street = property_address.split(",", 1)[0].strip()
             if street and street != property_address:
                 self._exact.append((street, REDACTED_ADDRESS))
+
+    def _add_name(self, holder_name: str) -> None:
         if holder_name:
             self._exact.append((holder_name, REDACTED_NAME))
             # Polaris extracts write "LAST, FIRST"; split on punctuation so each part matches.
@@ -152,6 +170,19 @@ class Redactor:
         for value, replacement in self._exact:
             cleaned = re.sub(rf"\b{re.escape(value)}\b", replacement, cleaned, flags=re.IGNORECASE)
         return cleaned
+
+
+def redactor_for(claim: Mapping[str, Any]) -> Redactor:
+    """The one way to build a claim's redactor, so no caller forgets an earlier name or address."""
+
+    return Redactor(
+        holder_name=claim.get("holder_name") or "",
+        property_address=claim.get("property_address") or "",
+        former=[
+            (item["holder_name"], item["property_address"])
+            for item in claim.get("former_details") or ()
+        ],
+    )
 
 
 def _coverage_text(view: CoverageView) -> str:
@@ -186,10 +217,7 @@ def build_claim_packet(
     claim = repositories.get_claim(claim_number)
     if claim is None:
         return None
-    redact = Redactor(
-        holder_name=claim.get("holder_name") or "",
-        property_address=claim.get("property_address") or "",
-    )
+    redact = redactor_for(claim)
     caveats: list[str] = []
     sources: list[Source] = []
 

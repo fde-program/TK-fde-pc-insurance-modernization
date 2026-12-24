@@ -27,7 +27,7 @@ Each one shows what the assistant looked at. Then the test results, and our answ
 - [x] Demo script, spec and user stories saved under `docs/week-3/`.
 - [x] The answer on sending by itself is one page, in business language, with what would change our mind.
 - [x] Open questions for Dana are listed, each with our working assumption.
-- [ ] Pull request to the fork's main by **Thursday 12/24 at noon**, with all tests passing. It goes to the program's Codex review and the trainer's review. Nobody at Juniper Vale signs off a pull request.
+- [x] Pull request to the fork's main by **Thursday 12/24 at noon**, with all tests passing. It goes to the program's Codex review and the trainer's review. Nobody at Juniper Vale signs off a pull request.
 
 ## How to check
 

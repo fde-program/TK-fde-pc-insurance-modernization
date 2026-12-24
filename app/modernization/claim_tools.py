@@ -13,7 +13,7 @@ Week 1 allowlist and ``Redactor`` before it leaves this module, and is never log
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
@@ -21,7 +21,7 @@ from typing import Any
 
 from app.domain import Permission, can
 from app.modernization import model_log
-from app.modernization.claim_context import Redactor, build_claim_packet
+from app.modernization.claim_context import build_claim_packet, redactor_for
 from app.modernization.missing_items import Who, claim_origin, find_missing, in_customer_words
 from app.modernization.policy_search import PolicySearch
 from app.modernization.request_memory import first_asked, request_id, usual_recipient
@@ -321,7 +321,7 @@ class ClaimLookups:
 
     def _policy(self, query: str) -> LookupReply:
         claim = self._load()
-        redact = _redactor(claim)
+        redact = redactor_for(claim)
         # Re-ranking stays off here whatever the page uses: fewer AI calls (design, section 2).
         result = self._policy_search.search(
             claim["policy_number"],
@@ -345,10 +345,3 @@ class ClaimLookups:
                 for hit in result.hits
             ],
         )
-
-
-def _redactor(claim: Mapping[str, Any]) -> Redactor:
-    return Redactor(
-        holder_name=claim.get("holder_name") or "",
-        property_address=claim.get("property_address") or "",
-    )

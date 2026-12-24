@@ -33,6 +33,16 @@ CREATE TABLE IF NOT EXISTS policies (
     mirror_updated_at TEXT NOT NULL
 );
 
+-- A policyholder's name and address before an extract changed them. Claim text still holds the old
+-- ones, so they are hidden from every model too. Never shown or used for anything else.
+CREATE TABLE IF NOT EXISTS policy_former_details (
+    policy_id INTEGER NOT NULL REFERENCES policies(id),
+    holder_name TEXT NOT NULL,
+    property_address TEXT NOT NULL,
+    replaced_at TEXT NOT NULL,
+    PRIMARY KEY (policy_id, holder_name, property_address)
+);
+
 CREATE TABLE IF NOT EXISTS claims (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     claim_number TEXT NOT NULL UNIQUE,
