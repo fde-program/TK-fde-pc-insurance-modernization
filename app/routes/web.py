@@ -34,10 +34,16 @@ def templates(request: Request):
 
 def redirect(path: str, *, notice: str = "", error: str = "") -> RedirectResponse:
     if notice:
-        path = f"{path}?notice={quote(notice)}"
+        path = path + "?notice=" + quote(notice)
     if error:
-        path = f"{path}?error={quote(error)}"
+        path = path + "?error=" + quote(error)
     return RedirectResponse(path, status_code=status.HTTP_303_SEE_OTHER)
+
+
+def claim_page(claim_number: str) -> str:
+    """This claim's page. The number can come from the address bar, so it is always escaped."""
+
+    return "/claims/" + quote(claim_number, safe="")
 
 
 @router.get("/welcome", response_class=HTMLResponse)
@@ -169,7 +175,7 @@ def create_claim(
         )
     except DomainError as exc:
         return redirect("/claims/new", error=str(exc))
-    return redirect(f"/claims/{claim_number}", notice="First notice recorded.")
+    return redirect(claim_page(claim_number), notice="First notice recorded.")
 
 
 @router.get("/claims/{claim_number}", response_class=HTMLResponse)
@@ -289,11 +295,11 @@ def approve_request(
             text=text,
         )
     except DomainError as exc:
-        return redirect(f"/claims/{claim_number}", error=str(exc))
+        return redirect(claim_page(claim_number), error=str(exc))
     notice = "Approved. Not sent: copy it into your usual channel."
     if not saved:
         notice = "This draft was already approved, so it was saved once. Not sent."
-    return redirect(f"/claims/{claim_number}", notice=notice)
+    return redirect(claim_page(claim_number), notice=notice)
 
 
 def _loss_date(claim) -> date | None:
@@ -377,8 +383,8 @@ def add_evidence(
             body=body,
         )
     except DomainError as exc:
-        return redirect(f"/claims/{claim_number}", error=str(exc))
-    return redirect(f"/claims/{claim_number}", notice="Evidence record added.")
+        return redirect(claim_page(claim_number), error=str(exc))
+    return redirect(claim_page(claim_number), notice="Evidence record added.")
 
 
 @router.post("/evidence/{evidence_number}/review")
@@ -400,9 +406,9 @@ def review_evidence(
         )
     except (DomainError, ValueError) as exc:
         evidence = request.app.state.repositories.get_evidence(evidence_number)
-        target = f"/claims/{evidence['claim_number']}" if evidence else "/claims"
+        target = claim_page(evidence["claim_number"]) if evidence else "/claims"
         return redirect(target, error=str(exc))
-    return redirect(f"/claims/{claim_number}", notice="Evidence review recorded.")
+    return redirect(claim_page(claim_number), notice="Evidence review recorded.")
 
 
 @router.post("/claims/{claim_number}/transition")
@@ -423,8 +429,8 @@ def transition_claim(
             note=note,
         )
     except (DomainError, ValueError) as exc:
-        return redirect(f"/claims/{claim_number}", error=str(exc))
-    return redirect(f"/claims/{claim_number}", notice="Claim state updated.")
+        return redirect(claim_page(claim_number), error=str(exc))
+    return redirect(claim_page(claim_number), notice="Claim state updated.")
 
 
 @router.post("/claims/{claim_number}/decision")
@@ -447,8 +453,8 @@ def decide_claim(
             approved_amount=approved_amount,
         )
     except (DomainError, ValueError) as exc:
-        return redirect(f"/claims/{claim_number}", error=str(exc))
-    return redirect(f"/claims/{claim_number}", notice="Human decision recorded.")
+        return redirect(claim_page(claim_number), error=str(exc))
+    return redirect(claim_page(claim_number), notice="Human decision recorded.")
 
 
 @router.get("/system", response_class=HTMLResponse)
