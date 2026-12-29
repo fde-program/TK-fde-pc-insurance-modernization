@@ -97,6 +97,8 @@ uv run python -m scripts.eval_next_step --mode gateway  # and the real AI, twice
 uv run python -m scripts.demo_failed_run                # a copy of the app where one lookup fails, for the demo
 ```
 
+Juniper Vale's fuller claims set, for when several parts work on each claim together, is in [fixtures/claims_set](fixtures/claims_set/README.md). It is not loaded unless you ask for it, and loading it only adds rows. The Neo4j setup for the records that go with it is in [graph](graph/README.md).
+
 ## Inspect state
 
 The local SQLite file is `.local/loss-desk.db` and is ignored by Git.
