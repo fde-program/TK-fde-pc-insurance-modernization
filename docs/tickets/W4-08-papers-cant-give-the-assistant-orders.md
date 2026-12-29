@@ -1,6 +1,6 @@
 # W4-08 · Papers can't give the assistant orders
 
-**Status:** Waiting for Bea Lindqvist · **For:** adjusters, AI platform, compliance · **Size:** S · **Depends on:** W4-03, W4-05
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** adjusters, AI platform, compliance · **Size:** S · **Depends on:** W4-03, W4-05
 
 ## Who it helps
 

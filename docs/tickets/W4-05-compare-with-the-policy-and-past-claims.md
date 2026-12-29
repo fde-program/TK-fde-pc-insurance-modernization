@@ -1,6 +1,6 @@
 # W4-05 · Compare the claim with its policy and past claims
 
-**Status:** Waiting for Bea Lindqvist · **For:** adjusters · **Size:** M · **Depends on:** W4-03, W4-04
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** adjusters · **Size:** M · **Depends on:** W4-03, W4-04
 
 ## Who it helps
 

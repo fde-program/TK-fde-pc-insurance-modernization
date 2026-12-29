@@ -1,6 +1,6 @@
 # W4-10 · Which steps need an agent, and what one claim costs
 
-**Status:** Waiting for Bea Lindqvist · **For:** Dana, Frank Delaney, AI platform · **Size:** S · **Depends on:** W4-09
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** Dana, Frank Delaney, AI platform · **Size:** S · **Depends on:** W4-09
 
 ## Who it helps
 

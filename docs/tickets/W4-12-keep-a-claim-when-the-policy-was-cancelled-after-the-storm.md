@@ -1,6 +1,6 @@
 # W4-12 · Keep a claim when the policy was cancelled after the storm
 
-**Status:** Waiting for Bea Lindqvist · **For:** adjusters, policyholders · **Size:** S · **Depends on:** none (the flag appears on the page from W4-07)
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** adjusters, policyholders · **Size:** S · **Depends on:** none (the flag appears on the page from W4-07)
 
 ## Who it helps
 

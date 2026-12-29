@@ -1,6 +1,6 @@
 # W4-09 · Prove it on forty claims
 
-**Status:** Waiting for Bea Lindqvist · **For:** Dana, Frank Delaney, compliance · **Size:** M · **Depends on:** W4-03 to W4-08
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** Dana, Frank Delaney, compliance · **Size:** M · **Depends on:** W4-03 to W4-08
 
 ## Who it helps
 

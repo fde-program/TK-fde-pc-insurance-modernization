@@ -1,6 +1,6 @@
 # W4-11 · Storm morning demo and read-out
 
-**Status:** Waiting for Bea Lindqvist · **For:** Dana, Frank Delaney, Bea Lindqvist, program reviewers · **Size:** S · **Depends on:** all Week 4 tickets
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** Dana, Frank Delaney, Bea Lindqvist, program reviewers · **Size:** S · **Depends on:** all Week 4 tickets
 
 ## Who it helps
 

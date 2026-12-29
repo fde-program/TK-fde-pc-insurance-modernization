@@ -1,6 +1,6 @@
 # W4-04 · Flag what doesn't add up
 
-**Status:** Waiting for Bea Lindqvist · **For:** adjusters · **Size:** M · **Depends on:** W4-02
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** adjusters · **Size:** M · **Depends on:** W4-02
 
 ## Who it helps
 

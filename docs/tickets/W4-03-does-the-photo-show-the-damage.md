@@ -1,6 +1,6 @@
 # W4-03 · Does the photo show the reported damage?
 
-**Status:** Waiting for Bea Lindqvist · **For:** adjusters · **Size:** M · **Depends on:** W4-01
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** adjusters · **Size:** M · **Depends on:** W4-01
 
 ## Who it helps
 

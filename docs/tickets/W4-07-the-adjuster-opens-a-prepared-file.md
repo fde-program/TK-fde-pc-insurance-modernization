@@ -1,6 +1,6 @@
 # W4-07 · The adjuster opens a prepared file
 
-**Status:** Waiting for Bea Lindqvist · **For:** adjusters, Dana · **Size:** M · **Depends on:** W4-03, W4-04, W4-05
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** adjusters, Dana · **Size:** M · **Depends on:** W4-03, W4-04, W4-05
 
 ## Who it helps
 

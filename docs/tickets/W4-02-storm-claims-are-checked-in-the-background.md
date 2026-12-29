@@ -1,6 +1,6 @@
 # W4-02 · Storm claims are checked in the background
 
-**Status:** Waiting for Bea Lindqvist · **For:** adjusters, AI platform · **Size:** M · **Depends on:** W4-01
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** adjusters, AI platform · **Size:** M · **Depends on:** W4-01
 
 ## Who it helps
 

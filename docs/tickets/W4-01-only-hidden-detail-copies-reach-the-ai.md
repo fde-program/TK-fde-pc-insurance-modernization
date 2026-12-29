@@ -1,6 +1,6 @@
 # W4-01 · Only copies with private details hidden reach the AI
 
-**Status:** Waiting for Bea Lindqvist · **For:** policyholders, compliance · **Size:** M · **Depends on:** none
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** policyholders, compliance · **Size:** M · **Depends on:** none
 
 ## Who it helps
 

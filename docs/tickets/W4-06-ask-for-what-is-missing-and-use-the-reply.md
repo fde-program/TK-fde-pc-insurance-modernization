@@ -1,6 +1,6 @@
 # W4-06 · Ask for what's missing, and use the reply
 
-**Status:** Waiting for Bea Lindqvist · **For:** adjusters, policyholders · **Size:** M · **Depends on:** W4-02, W4-03
+**Status:** Approved by Bea Lindqvist, 12/29 · **For:** adjusters, policyholders · **Size:** M · **Depends on:** W4-02, W4-03
 
 ## Who it helps
 

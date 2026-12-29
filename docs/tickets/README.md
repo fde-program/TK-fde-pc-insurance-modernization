@@ -6,22 +6,22 @@ One file per ticket. The approver for each week approves a ticket or sends it ba
 
 Two rules don't move: only an adjuster decides a claim, and nothing a customer didn't mean to send us reaches the AI.
 
-Waiting for Bea Lindqvist. The pull request is due Thursday 12/31 at 12:00 PM. Storm claims are named by the partner's number (`RB-7801`), because our own claim numbers can differ between copies of the app.
+Bea Lindqvist approved all twelve on 12/29. A criterion is ticked only when a test proves it. The pull request is due Thursday 12/31 at 12:00 PM. Storm claims are named by the partner's number (`RB-7801`), because our own claim numbers can differ between copies of the app.
 
-| Ticket | For | Size | Status |
-| --- | --- | --- | --- |
-| [W4-01 · Only copies with private details hidden reach the AI](W4-01-only-hidden-detail-copies-reach-the-ai.md) | Policyholders, compliance | M | Waiting for approval |
-| [W4-02 · Storm claims are checked in the background](W4-02-storm-claims-are-checked-in-the-background.md) | Adjusters, AI platform | M | Waiting for approval |
-| [W4-03 · Does the photo show the reported damage?](W4-03-does-the-photo-show-the-damage.md) | Adjusters | M | Waiting for approval |
-| [W4-04 · Flag what doesn't add up](W4-04-flag-what-doesnt-add-up.md) | Adjusters | M | Waiting for approval |
-| [W4-05 · Compare the claim with its policy and past claims](W4-05-compare-with-the-policy-and-past-claims.md) | Adjusters | M | Waiting for approval |
-| [W4-06 · Ask for what's missing, and use the reply](W4-06-ask-for-what-is-missing-and-use-the-reply.md) | Adjusters, policyholders | M | Waiting for approval |
-| [W4-07 · The adjuster opens a prepared file](W4-07-the-adjuster-opens-a-prepared-file.md) | Adjusters, Dana | M | Waiting for approval |
-| [W4-08 · Papers can't give the assistant orders](W4-08-papers-cant-give-the-assistant-orders.md) | Adjusters, AI platform, compliance | S | Waiting for approval |
-| [W4-09 · Prove it on forty claims](W4-09-prove-it-on-forty-claims.md) | Dana, Frank, compliance | M | Waiting for approval |
-| [W4-10 · Which steps need an agent, and what one claim costs](W4-10-which-steps-need-an-agent-and-what-a-claim-costs.md) | Dana, Frank, AI platform | S | Waiting for approval |
-| [W4-11 · Storm morning demo and read-out](W4-11-storm-morning-demo-and-read-out.md) | Dana, Frank, Bea, program reviewers | S | Waiting for approval |
-| [W4-12 · Keep a claim when the policy was cancelled after the storm](W4-12-keep-a-claim-when-the-policy-was-cancelled-after-the-storm.md) | Adjusters, policyholders | S | Waiting for approval |
+| Ticket | For | Size | Status | Criteria proven |
+| --- | --- | --- | --- | --- |
+| [W4-01 · Only copies with private details hidden reach the AI](W4-01-only-hidden-detail-copies-reach-the-ai.md) | Policyholders, compliance | M | Approved, not started | 0 of 7 |
+| [W4-02 · Storm claims are checked in the background](W4-02-storm-claims-are-checked-in-the-background.md) | Adjusters, AI platform | M | Approved, not started | 0 of 8 |
+| [W4-03 · Does the photo show the reported damage?](W4-03-does-the-photo-show-the-damage.md) | Adjusters | M | Approved, not started | 0 of 8 |
+| [W4-04 · Flag what doesn't add up](W4-04-flag-what-doesnt-add-up.md) | Adjusters | M | Approved, not started | 0 of 7 |
+| [W4-05 · Compare the claim with its policy and past claims](W4-05-compare-with-the-policy-and-past-claims.md) | Adjusters | M | Approved, not started | 0 of 9 |
+| [W4-06 · Ask for what's missing, and use the reply](W4-06-ask-for-what-is-missing-and-use-the-reply.md) | Adjusters, policyholders | M | Approved, not started | 0 of 9 |
+| [W4-07 · The adjuster opens a prepared file](W4-07-the-adjuster-opens-a-prepared-file.md) | Adjusters, Dana | M | Approved, not started | 0 of 9 |
+| [W4-08 · Papers can't give the assistant orders](W4-08-papers-cant-give-the-assistant-orders.md) | Adjusters, AI platform, compliance | S | Approved, not started | 0 of 7 |
+| [W4-09 · Prove it on forty claims](W4-09-prove-it-on-forty-claims.md) | Dana, Frank, compliance | M | Approved, not started | 0 of 8 |
+| [W4-10 · Which steps need an agent, and what one claim costs](W4-10-which-steps-need-an-agent-and-what-a-claim-costs.md) | Dana, Frank, AI platform | S | Approved, not started | 0 of 6 |
+| [W4-11 · Storm morning demo and read-out](W4-11-storm-morning-demo-and-read-out.md) | Dana, Frank, Bea, program reviewers | S | Approved, not started | 0 of 7 |
+| [W4-12 · Keep a claim when the policy was cancelled after the storm](W4-12-keep-a-claim-when-the-policy-was-cancelled-after-the-storm.md) | Adjusters, policyholders | S | Approved, not started | 0 of 9 |
 
 If time runs short, W4-05 is cut back first to past claims only, and W4-09 to the 12 everyday claims. W4-01 and W4-08 are never cut.
 
